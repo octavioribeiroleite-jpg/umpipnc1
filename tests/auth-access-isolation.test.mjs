@@ -10,7 +10,7 @@ const { build } = createRequire(require.resolve('vite'))('esbuild');
 const root = path.resolve(import.meta.dirname, '..');
 const built = await build({
   absWorkingDir: root,
-  stdin: { contents: `import React from 'react'; import {renderToStaticMarkup} from 'react-dom/server'; import {StaticRouter} from 'react-router-dom/server'; import {MainAccountAccessBoundary} from './src/components/MainAccountAccessBoundary';
+  stdin: { contents: `import React from 'react'; import {renderToStaticMarkup} from 'react-dom/server'; import {StaticRouter} from 'react-router-dom'; import {MainAccountAccessBoundary} from './src/components/MainAccountAccessBoundary';
     export function render(path, failed, authenticated=true) { let mounts=0; function Content(){mounts++;return <form id="own-access-guard"><input aria-label="PIN do acesso independente" /></form>;} return {html:renderToStaticMarkup(<StaticRouter location={path}><MainAccountAccessBoundary authenticated={authenticated} loading={false} failed={failed} onSignOut={async()=>{}}><Content/></MainAccountAccessBoundary></StaticRouter>),mounts}; }`, resolveDir: root, loader: 'tsx' },
   bundle: true, write: false, format: 'esm', platform: 'node', jsx: 'automatic', mainFields: ['module', 'main'],
   loader: { '.png': 'dataurl' },
