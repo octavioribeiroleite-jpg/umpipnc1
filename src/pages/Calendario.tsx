@@ -77,6 +77,7 @@ export default function Calendario() {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [newEventDate, setNewEventDate] = useState<Date | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('fortnight');
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [dayDrawerOpen, setDayDrawerOpen] = useState(false);
@@ -133,6 +134,7 @@ export default function Calendario() {
 
   const handleNewEvent = (prefillDate?: Date) => {
     setSelectedEvent(null);
+    setNewEventDate(prefillDate ?? null);
     setDialogOpen(true);
   };
 
@@ -439,6 +441,7 @@ export default function Calendario() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         event={selectedEvent}
+        initialDate={newEventDate}
         onSave={handleSave}
         onDelete={selectedEvent && canEditEvent(selectedEvent) ? handleDelete : undefined}
         isLoading={createEvent.isPending || updateEvent.isPending || deleteEvent.isPending}

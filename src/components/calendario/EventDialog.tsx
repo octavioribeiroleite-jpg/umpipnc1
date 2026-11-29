@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as z from 'zod';
+import { Item as RadioItem } from '@radix-ui/react-radio-group';
 import {
   Dialog,
   DialogContent,
@@ -27,33 +27,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
-import { CalendarEvent, EventStatus, CreateEventInput, UpdateEventInput } from '@/hooks/useEvents';
-import { Calendar, Link, Trash2, MapPin, Clock } from 'lucide-react';
+import { RadioGroup } from '@/components/ui/radio-group';
+import type { CalendarEvent, EventStatus, CreateEventInput, UpdateEventInput } from '@/hooks/useEvents';
+import { Calendar, Link, Trash2, MapPin, Clock, Plus, Sun } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-
-const eventSchema = z.object({
-  title: z.string().min(1, 'Título é obrigatório'),
-  description: z.string().optional(),
-  start_date: z.string().min(1, 'Data é obrigatória'),
-  start_time: z.string().optional(),
-  end_date: z.string().optional(),
-  end_time: z.string().optional(),
-  location: z.string().optional(),
-  status: z.enum(['confirmado', 'pendente', 'cancelado', 'concluido', 'nao_realizado']),
-  all_day: z.boolean(),
-  color: z.string().optional(),
-});
-
-type EventFormValues = z.infer<typeof eventSchema>;
+import { eventFormSchema, getEventFormValues, toEventInput, type EventFormValues } from './event-form';
 
 interface EventDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   event?: CalendarEvent | null;
+  initialDate?: Date | null;
   onSave: (data: CreateEventInput | UpdateEventInput) => void;
   onDelete?: (id: string) => void;
   isLoading?: boolean;
@@ -83,18 +71,24 @@ const colorToSocietyName: Record<string, string> = {
   '#6b7280': 'IPNC',
 };
 
-const statusLabels: Record<string, string> = {
-  confirmado: '✓ Confirmado',
-  pendente: '⏳ Pendente',
-  cancelado: '✗ Cancelado',
-  concluido: '✅ Concluído',
-  nao_realizado: '❌ Não realizado',
+const statusLabels: Record<EventStatus, string> = {
+  confirmado: 'Confirmado',
+  pendente: 'Pendente',
+  concluido: 'Concluído',
+  nao_realizado: 'Não realizado',
+  cancelado: 'Cancelado',
 };
+
+const scheduleModes = [
+  { value: 'timed', label: 'Com horário', icon: Clock },
+  { value: 'all-day', label: 'Dia inteiro', icon: Sun },
+];
 
 export function EventDialog({
   open,
   onOpenChange,
   event,
+  initialDate,
   onSave,
   onDelete,
   isLoading,
@@ -103,87 +97,32 @@ export function EventDialog({
 }: EventDialogProps) {
   const navigate = useNavigate();
   const isEditing = !!event;
+  const [showEnd, setShowEnd] = useState(false);
 
   const form = useForm<EventFormValues>({
-    resolver: zodResolver(eventSchema),
-    defaultValues: {
-      title: '',
-      description: '',
-      start_date: '',
-      start_time: '09:00',
-      end_date: '',
-      end_time: '',
-      location: '',
-      status: 'confirmado',
-      all_day: false,
-      color: lockColor || '#10b981',
-    },
+    resolver: zodResolver(eventFormSchema),
+    defaultValues: getEventFormValues(event, initialDate, lockColor),
   });
 
   useEffect(() => {
-    if (event) {
-      const startDate = new Date(event.start_date);
-      const endDate = event.end_date ? new Date(event.end_date) : null;
+    if (!open) return;
+    const values = getEventFormValues(event, initialDate, lockColor);
+    form.reset(values);
+    setShowEnd(Boolean(values.end_date));
+  }, [open, event, initialDate, lockColor, form]);
 
-      form.reset({
-        title: event.title,
-        description: event.description || '',
-        start_date: startDate.toISOString().split('T')[0],
-        start_time: event.all_day ? '' : startDate.toTimeString().slice(0, 5),
-        end_date: endDate ? endDate.toISOString().split('T')[0] : '',
-        end_time: endDate && !event.all_day ? endDate.toTimeString().slice(0, 5) : '',
-        location: event.location || '',
-        status: event.status,
-        all_day: event.all_day || false,
-        color: event.color || '#10b981',
-      });
-    } else {
-      form.reset({
-        title: '',
-        description: '',
-        start_date: new Date().toISOString().split('T')[0],
-        start_time: '09:00',
-        end_date: '',
-        end_time: '',
-        location: '',
-        status: 'confirmado',
-        all_day: false,
-        color: lockColor || '#10b981',
-      });
-    }
-  }, [event, form, lockColor]);
+  const allDay = form.watch('all_day');
+  const endDate = form.watch('end_date');
+  const dateTimeColumns = 'grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] max-[350px]:grid-cols-1';
 
-  const onSubmit = (values: EventFormValues) => {
-    const startDateTime = values.all_day
-      ? `${values.start_date}T00:00:00`
-      : `${values.start_date}T${values.start_time || '09:00'}:00`;
-
-    let endDateTime: string | undefined;
-    if (values.end_date) {
-      endDateTime = values.all_day
-        ? `${values.end_date}T23:59:59`
-        : `${values.end_date}T${values.end_time || '18:00'}:00`;
-    }
-
-    const data: CreateEventInput | UpdateEventInput = {
-      ...(event && { id: event.id }),
-      title: values.title,
-      description: values.description,
-      start_date: startDateTime,
-      end_date: endDateTime,
-      location: values.location,
-      status: values.status as EventStatus,
-      all_day: values.all_day,
-      color: lockColor || values.color,
-    };
-
-    onSave(data);
+  const addEnd = () => {
+    form.setValue('end_date', form.getValues('start_date'), { shouldDirty: true });
+    setShowEnd(true);
   };
-
-  const handleDelete = () => {
-    if (event && onDelete) {
-      onDelete(event.id);
-    }
+  const removeEnd = () => {
+    form.setValue('end_date', '', { shouldDirty: true });
+    form.clearErrors(['end_date', 'end_time']);
+    setShowEnd(false);
   };
 
   const goToMeeting = () => {
@@ -259,201 +198,202 @@ export function EventDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[500px]">
-        <DialogHeader>
-          <DialogTitle className="flex items-start gap-2 break-words">
-            <Calendar className="h-5 w-5 shrink-0" />
-            {isEditing ? 'Editar Evento' : 'Novo Evento'}
-          </DialogTitle>
-          {event && (
-            <div className="flex flex-wrap items-center gap-2 mt-2">
-              <Badge variant={event.origem === 'reuniao' ? 'secondary' : 'outline'}>
-                {event.origem === 'reuniao' ? 'Via Reunião' : 'Manual'}
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!isLoading) onOpenChange(nextOpen); }}>
+      <DialogContent size="form" className="!flex flex-col !gap-0 !overflow-hidden !p-0" aria-describedby={undefined}>
+        <DialogHeader className="shrink-0 border-b border-border/70 bg-muted/20 px-4 py-4 pr-14 sm:px-6 sm:pr-16">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+              <Calendar className="size-5" aria-hidden="true" />
+            </span>
+            <DialogTitle tabIndex={-1} data-dialog-initial-focus className="!pr-0 focus:outline-none">
+              {isEditing ? 'Editar evento' : 'Novo evento'}
+            </DialogTitle>
+            {lockColor && (
+              <Badge variant="outline" className="shrink-0 gap-1.5 bg-card font-medium">
+                <span className="size-2 rounded-full" style={{ backgroundColor: lockColor }} aria-hidden="true" />
+                {colorToSocietyName[lockColor] || 'Sociedade'}
               </Badge>
-              {event.reuniao_id && (
-                <Button variant="ghost" size="sm" onClick={goToMeeting} className="min-h-11 px-3">
-                  <Link className="h-3 w-3 mr-1" />
-                  Ver reunião
-                </Button>
-              )}
-            </div>
+            )}
+          </div>
+          {event?.reuniao_id && (
+            <Button variant="ghost" size="sm" onClick={goToMeeting} className="self-start" disabled={isLoading}>
+              <Link className="mr-1.5 size-4" aria-hidden="true" />
+              Ver reunião
+            </Button>
           )}
         </DialogHeader>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <FormField
-              control={form.control}
-              name="title"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Título</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Nome do evento" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <form
+            noValidate
+            className="flex min-h-0 flex-col"
+            onSubmit={form.handleSubmit(values => {
+              if (!isLoading) onSave(toEventInput(values, event));
+            })}
+          >
+            <fieldset disabled={isLoading} className="min-h-0 min-w-0 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
               <FormField
                 control={form.control}
-                name="start_date"
+                name="title"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Data de início</FormLabel>
+                    <FormLabel>Título</FormLabel>
                     <FormControl>
-                      <Input type="date" {...field} />
+                      <Input placeholder="Nome do evento" {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
               />
 
-              {!form.watch('all_day') && (
+              <fieldset className="min-w-0 space-y-3 rounded-xl border border-border bg-muted/25 p-3.5 sm:p-4">
+                <legend className="px-1.5 text-sm font-semibold">Data e horário</legend>
                 <FormField
                   control={form.control}
-                  name="start_time"
+                  name="all_day"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Horário</FormLabel>
                       <FormControl>
-                        <Input type="time" {...field} />
+                        <RadioGroup
+                          aria-label="Tipo de horário"
+                          name={field.name}
+                          value={field.value ? 'all-day' : 'timed'}
+                          onValueChange={value => field.onChange(value === 'all-day')}
+                          className="grid-cols-2 gap-1 rounded-lg border border-border bg-card p-1"
+                        >
+                          {scheduleModes.map(({ value, label, icon: Icon }) => (
+                            <RadioItem
+                              key={value}
+                              value={value}
+                              className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-md px-1.5 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground data-[state=checked]:bg-primary/10 data-[state=checked]:font-semibold data-[state=checked]:text-primary data-[state=checked]:ring-1 data-[state=checked]:ring-inset data-[state=checked]:ring-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <Icon className="size-4 shrink-0" aria-hidden="true" />
+                              <span>{label}</span>
+                            </RadioItem>
+                          ))}
+                        </RadioGroup>
                       </FormControl>
-                      <FormMessage />
                     </FormItem>
                   )}
                 />
-              )}
-            </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="end_date"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Data de término (opcional)</FormLabel>
-                    <FormControl>
-                      <Input type="date" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {!form.watch('all_day') && form.watch('end_date') && (
-                <FormField
-                  control={form.control}
-                  name="end_time"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Horário</FormLabel>
-                      <FormControl>
-                        <Input type="time" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-            </div>
-
-            <FormField
-              control={form.control}
-              name="all_day"
-              render={({ field }) => (
-                <FormItem className="flex items-center justify-between rounded-lg border p-3">
-                  <div className="space-y-0.5">
-                    <FormLabel>Dia inteiro</FormLabel>
-                  </div>
-                  <FormControl>
-                    <Switch checked={field.value} onCheckedChange={field.onChange} />
-                  </FormControl>
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="location"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Local (opcional)</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Local do evento" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <FormField
-              control={form.control}
-              name="description"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Descrição (opcional)</FormLabel>
-                  <FormControl>
-                    <Textarea placeholder="Detalhes do evento" rows={3} {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FormField
-                control={form.control}
-                name="status"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Status</FormLabel>
-                    <Select onValueChange={field.onChange} defaultValue={field.value}>
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Selecione o status" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        <SelectItem value="confirmado">✓ Confirmado</SelectItem>
-                        <SelectItem value="pendente">⏳ Pendente</SelectItem>
-                        <SelectItem value="concluido">✅ Concluído</SelectItem>
-                        <SelectItem value="nao_realizado">❌ Não realizado</SelectItem>
-                        <SelectItem value="cancelado">✗ Cancelado</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              {!lockColor ? (
-                <FormField
-                  control={form.control}
-                  name="color"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Cor</FormLabel>
-                      <Select onValueChange={field.onChange} defaultValue={field.value}>
+                <div className={cn('grid gap-3', !allDay && dateTimeColumns)}>
+                  <FormField
+                    control={form.control}
+                    name="start_date"
+                    render={({ field }) => (
+                      <FormItem className="min-w-0">
+                        <FormLabel>Data de início</FormLabel>
                         <FormControl>
-                          <SelectTrigger>
-                            <SelectValue placeholder="Selecione a cor" />
+                          <Input type="date" className="px-2.5" {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {!allDay && (
+                    <FormField
+                      control={form.control}
+                      name="start_time"
+                      render={({ field }) => (
+                        <FormItem className="min-w-0">
+                          <FormLabel>Hora de início</FormLabel>
+                          <FormControl>
+                            <Input type="time" className="px-2.5" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+                </div>
+
+                {showEnd ? (
+                  <>
+                    <div className={cn('grid gap-3', !allDay && endDate && dateTimeColumns)}>
+                      <FormField
+                        control={form.control}
+                        name="end_date"
+                        render={({ field }) => (
+                          <FormItem className="min-w-0">
+                            <FormLabel>Data de término</FormLabel>
+                            <FormControl>
+                              <Input type="date" className="px-2.5" {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      {!allDay && endDate && (
+                        <FormField
+                          control={form.control}
+                          name="end_time"
+                          render={({ field }) => (
+                            <FormItem className="min-w-0">
+                              <FormLabel>Hora de término</FormLabel>
+                              <FormControl>
+                                <Input type="time" className="px-2.5" {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
+                    </div>
+                    <Button type="button" variant="ghost" size="sm" className="px-2 text-muted-foreground" onClick={removeEnd}>
+                      Remover término
+                    </Button>
+                  </>
+                ) : (
+                  <Button type="button" variant="ghost" size="sm" className="px-2 text-primary hover:text-primary" onClick={addEnd}>
+                    <Plus className="mr-1.5 size-4" aria-hidden="true" />
+                    Adicionar término
+                  </Button>
+                )}
+              </fieldset>
+
+              <FormField
+                control={form.control}
+                name="location"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Local <span className="font-normal text-muted-foreground">(opcional)</span></FormLabel>
+                    <FormControl>
+                      <Input placeholder="Local do evento" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="description"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Descrição <span className="font-normal text-muted-foreground">(opcional)</span></FormLabel>
+                    <FormControl>
+                      <Textarea placeholder="Detalhes do evento" rows={2} className="min-h-[4.5rem] resize-y" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <div className={cn('grid gap-3', !lockColor && 'min-[370px]:grid-cols-2')}>
+                <FormField
+                  control={form.control}
+                  name="status"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Status</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value} disabled={isLoading}>
+                        <FormControl>
+                          <SelectTrigger ref={field.ref}>
+                            <SelectValue placeholder="Selecione o status" />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          {colorOptions.map((option) => (
-                            <SelectItem key={option.value} value={option.value}>
-                              <div className="flex items-start gap-2 break-words">
-                                <div
-                                  className="w-3 h-3 rounded-full"
-                                  style={{ backgroundColor: option.value }}
-                                />
-                                {option.label}
-                              </div>
-                            </SelectItem>
+                          {Object.entries(statusLabels).map(([value, label]) => (
+                            <SelectItem key={value} value={value}>{label}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
@@ -461,36 +401,55 @@ export function EventDialog({
                     </FormItem>
                   )}
                 />
-              ) : (
-                <div className="space-y-2">
-                  <FormLabel>Cor</FormLabel>
-                  <div className="flex items-center gap-2 h-10 px-3 border rounded-md bg-muted/50">
-                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: lockColor }} />
-                    <span className="text-sm text-muted-foreground">
-                      {colorToSocietyName[lockColor] || 'Sociedade'}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
+                {!lockColor && (
+                  <FormField
+                    control={form.control}
+                    name="color"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Cor</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value} disabled={isLoading}>
+                          <FormControl>
+                            <SelectTrigger ref={field.ref}>
+                              <SelectValue placeholder="Selecione a cor" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {colorOptions.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                <span className="inline-flex items-center gap-2">
+                                  <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: option.value }} aria-hidden="true" />
+                                  {option.label}
+                                </span>
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
+              </div>
+            </fieldset>
 
-            <DialogFooter className="gap-2">
-              {isEditing && onDelete && (
+            <DialogFooter className="shrink-0 !flex-row flex-wrap justify-end gap-2 border-t border-border/70 bg-card px-4 py-3 sm:px-6">
+              {event && onDelete && (
                 <Button
                   type="button"
-                  variant="destructive"
-                  onClick={handleDelete}
+                  variant="ghost"
+                  onClick={() => onDelete(event.id)}
                   disabled={isLoading}
-                  className="mr-auto"
+                  className="mr-auto px-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive sm:px-3"
                 >
-                  <Trash2 className="h-4 w-4 mr-2" />
+                  <Trash2 className="mr-1.5 size-4" aria-hidden="true" />
                   Excluir
                 </Button>
               )}
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="outline" className="px-2.5 sm:px-4" disabled={isLoading} onClick={() => onOpenChange(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={isLoading}>
+              <Button type="submit" className="px-3.5 sm:px-5" disabled={isLoading}>
                 {isLoading ? 'Salvando...' : 'Salvar'}
               </Button>
             </DialogFooter>

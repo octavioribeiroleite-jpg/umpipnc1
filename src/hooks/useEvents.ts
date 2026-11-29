@@ -27,7 +27,7 @@ export interface CreateEventInput {
   title: string;
   description?: string;
   start_date: string;
-  end_date?: string;
+  end_date?: string | null;
   all_day?: boolean;
   location?: string;
   color?: string;

@@ -84,6 +84,7 @@ function getEventDotClass(color: string | null): string {
 export default function PastorCalendario() {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [newEventDate, setNewEventDate] = useState<Date | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [societyFilter, setSocietyFilter] = useState<string>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('fortnight');
@@ -235,6 +236,7 @@ export default function PastorCalendario() {
 
   const handleNewEvent = (prefillDate?: Date) => {
     setSelectedEvent(null);
+    setNewEventDate(prefillDate ?? null);
     setDialogOpen(true);
   };
 
@@ -682,6 +684,7 @@ export default function PastorCalendario() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         event={selectedEvent}
+        initialDate={newEventDate}
         onSave={handleSave}
         onDelete={selectedEvent ? handleDelete : undefined}
         isLoading={createEvent.isPending || updateEvent.isPending || deleteEvent.isPending}
