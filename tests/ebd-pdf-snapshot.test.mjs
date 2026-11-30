@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { jsPDF as RealPDF } from 'jspdf';
+import { createClient } from '@supabase/supabase-js';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import * as queueDomain from '../src/lib/ebd-attendance-queue.ts';
@@ -105,11 +106,11 @@ function readBackend() {
  }};
  return {state,supabase,pupils,groups};
 }
-function historyHarness(backend) {
+function historyHarness(backend, period = 'all') {
  const model={historySnapshotVersion:null,historyStudents:[],historyClasses:[],otherDates:[],callActors:[],historyVisitors:[],allAttendance:[],closures:[],historyError:false,loading:true};
  const reportScope={current:{sessionScope:'synthetic-admin',active:true}};
  const isReportScopeCurrent=scope=>reportScope.current.active&&reportScope.current.sessionScope===scope;
- const common={sessionScope:'synthetic-admin',reportScope,isReportScopeCurrent,supabase:backend.supabase,requestId:{current:0},period:'all',format,subWeeks,subMonths,captureEbdSnapshot:queueDomain.captureEbdSnapshot};
+ const common={sessionScope:'synthetic-admin',reportScope,isReportScopeCurrent,supabase:backend.supabase,requestId:{current:0},historyInFlight:{current:false},period,format,subWeeks,subMonths,captureEbdSnapshot:queueDomain.captureEbdSnapshot};
  for(const key of Object.keys(model))common['set'+key[0].toUpperCase()+key.slice(1)]=value=>{model[key]=value;};
  const fetchHistory=historyFunction('fetchHistory',common);
  const days=()=>historyFunction('dayRecords',{...model,buildDayRoster,buildDayClasses},true)();
@@ -122,6 +123,59 @@ function historyHarness(backend) {
  });
  return {model,fetchHistory,days,handler,messages,reportScope};
 }
+
+test('full attendance history seeks past 3,000 marks, preserves period filters and never publishes a partial page sequence', async () => {
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const records = Array.from({length: 3507}, (_, i) => ({
+    ...row(i % 2 === 0),
+    id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+    student_id: `pupil-${i}`,
+    date: i < 7 ? '2000-01-02' : today,
+  }));
+  const pages = [];
+  let failAfterFirst = false;
+  const client = createClient('https://ebd-test.invalid', 'synthetic-key', {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: async url => {
+      const params = new URL(url).searchParams;
+      const offset = Number(params.get('offset') ?? 0);
+      const after = params.get('id')?.replace(/^gt\./, '');
+      const cutoff = params.get('date')?.replace(/^gte\./, '');
+      const limit = Number(params.get('limit'));
+      pages.push({ offset, after, cutoff, order: params.get('order'), limit });
+      if (offset >= 3000 || (failAfterFirst && after)) {
+        return Response.json({code: '57014', message: 'statement timeout'}, {status: 500});
+      }
+      const available = records.filter(r => (!after || r.id > after) && (!cutoff || r.date >= cutoff));
+      return Response.json(available.slice(offset, offset + limit));
+    } },
+  });
+  const backend = readBackend();
+  const original = backend.supabase;
+  backend.supabase = { from: table => (table === 'ebd_attendance' ? client : original).from(table) };
+  for (const period of ['all', '4weeks', '3months']) {
+    const history = historyHarness(backend, period);
+    pages.length = 0;
+    const expected = period === 'all' ? records : records.slice(7);
+    await history.fetchHistory();
+    assert.equal(history.model.historyError, false);
+    assert.deepEqual(history.model.allAttendance.map(r => r.id), expected.map(r => r.id));
+    assert.equal(pages.length, Math.floor(expected.length / pages[0].limit) + 1);
+    assert.ok(pages[0].limit > 0 && pages[0].limit <= 1000);
+    for (const [i, page] of pages.entries()) {
+      assert.equal(page.offset, 0);
+      assert.equal(page.order, 'id.asc');
+      assert.equal(page.after, i ? expected[i * page.limit - 1].id : undefined);
+      assert.equal(page.cutoff, period === 'all' ? undefined : format(
+        period === '4weeks' ? subWeeks(new Date(), 4) : subMonths(new Date(), 3), 'yyyy-MM-dd'));
+    }
+  }
+  failAfterFirst = true;
+  const history = historyHarness(backend);
+  await history.fetchHistory();
+  assert.equal(history.model.historyError, true);
+  assert.deepEqual(history.model.allAttendance, []);
+});
 
 test('actual readEbdDay attaches the version from before its parallel reads and stale day PDF is rejected',async t=>{
  const backend=readBackend();backend.state.heldTable='ebd_classes';backend.state.hold=deferred();

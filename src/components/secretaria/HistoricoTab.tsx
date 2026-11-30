@@ -7,6 +7,7 @@ import { reportEbdWriteError } from '@/lib/ebd-mutations';
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/ebd-client';
+import type { Tables } from '@/integrations/supabase/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
@@ -97,6 +98,7 @@ function historyStudentStats(pupils: DayStudent[], attendance: { student_id: str
 }
 
 type PeriodFilter = '4weeks' | '3months' | 'all';
+type HistoryAttendance = Pick<Tables<'ebd_attendance'>, 'id' | 'student_id' | 'class_id' | 'date' | 'present' | 'marked_by'>;
 
 interface HistoricoTabProps {
   sessionScope?: string;
@@ -124,7 +126,7 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
   const [historyVisitors, setHistoryVisitors] = useState<{ date: string; class_id: string; name: string | null }[]>([]);
   const [classFilterId, setClassFilterId] = useState('all');
   const [period, setPeriod] = useState<PeriodFilter>(navigation?.screen.day ? 'all' : '4weeks');
-  const [allAttendance, setAllAttendance] = useState<{ student_id: string; class_id: string; date: string; present: boolean; marked_by: string | null }[]>([]);
+  const [allAttendance, setAllAttendance] = useState<HistoryAttendance[]>([]);
   const [closures, setClosures] = useState<{ id: string; date: string; closed_by: string; total_students: number; present_students: number; visitor_count: number; class_summary: ClassSummaryItem[] }[]>([]);
   const [loading, setLoading] = useState(true);
   const [localSelectedDate, setLocalSelectedDate] = useState<string | null>(null);
@@ -147,6 +149,7 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
   }, []);
   const isReportScopeCurrent = (scope: string) => reportScope.current.active && reportScope.current.sessionScope === scope;
   const requestId = useRef(0);
+  const historyInFlight = useRef(false);
   const [historySnapshotVersion, setHistorySnapshotVersion] = useState<number | null>(null);
   const [historyError, setHistoryError] = useState(false);
   const [callActors, setCallActors] = useState<{date: string; changed_by: string}[]>([]);
@@ -155,19 +158,34 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
     const scope = sessionScope;
     const request = ++requestId.current;
     const snapshotVersion = captureEbdSnapshot();
+    historyInFlight.current = true;
     try {
-    let attendanceQuery = supabase.from('ebd_attendance').select('student_id, class_id, date, present, marked_by');
-    let closureQuery = supabase.from('ebd_day_closures').select('*').order('date', { ascending: false });
+    const now = new Date();
+    const cutoff = period === '4weeks' ? format(subWeeks(now, 4), 'yyyy-MM-dd')
+      : period === '3months' ? format(subMonths(now, 3), 'yyyy-MM-dd') : null;
+    const fromDate = cutoff ?? '0001-01-01';
+    const isCurrent = () => request === requestId.current && isReportScopeCurrent(scope);
 
-    if (period === '4weeks') {
-      const cutoff = format(subWeeks(new Date(), 4), 'yyyy-MM-dd');
-      attendanceQuery = attendanceQuery.gte('date', cutoff);
-      closureQuery = closureQuery.gte('date', cutoff);
-    } else if (period === '3months') {
-      const cutoff = format(subMonths(new Date(), 3), 'yyyy-MM-dd');
-      attendanceQuery = attendanceQuery.gte('date', cutoff);
-      closureQuery = closureQuery.gte('date', cutoff);
-    }
+    // Seek on the primary key so later pages do not rescan thousands of rows under RLS.
+    const readAttendance = async () => {
+      const rows: HistoryAttendance[] = [];
+      const pageSize = 500;
+      let afterId: string | null = null;
+      while (isCurrent()) {
+        let query = supabase.from('ebd_attendance').select('id, student_id, class_id, date, present, marked_by').order('id');
+        if (cutoff) query = query.gte('date', cutoff);
+        if (afterId) query = query.gt('id', afterId);
+        const { data, error } = await query.range(0, pageSize - 1);
+        if (error) throw error;
+        if (!data) throw new Error('Resposta de presença incompleta.');
+        rows.push(...data);
+        if (data.length < pageSize) return rows;
+        const lastId = data[data.length - 1].id;
+        if (!lastId || (afterId && lastId <= afterId)) throw new Error('O histórico de presenças não avançou.');
+        afterId = lastId;
+      }
+      throw new Error('Consulta do histórico substituída.');
+    };
 
     const readPages = async <T,>(query: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) => {
       const rows: T[] = [];
@@ -178,14 +196,13 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
         if (!result.data || result.data.length < 1000) return rows;
       }
     };
-    const cutoff = period === '4weeks' ? format(subWeeks(new Date(), 4), 'yyyy-MM-dd') : period === '3months' ? format(subMonths(new Date(), 3), 'yyyy-MM-dd') : '0001-01-01';
     const [attData, closureData, pupils, groups, calls, visits] = await Promise.all([
-      readPages((from, to) => attendanceQuery.order('date').order('student_id').range(from, to)),
-      readPages((from, to) => closureQuery.range(from, to)),
+      readAttendance(),
+      readPages((from, to) => supabase.from('ebd_day_closures').select('*').gte('date', fromDate).order('date', { ascending: false }).range(from, to)),
       readPages((from, to) => supabase.from('ebd_students').select('*').order('id').range(from, to)),
       readPages((from, to) => supabase.from('ebd_classes').select('*').order('id').range(from, to)),
-      readPages((from, to) => supabase.from('ebd_call_status' as never).select('date,class_id,changed_by').gte('date', cutoff).order('date').order('class_id').range(from, to)),
-      readPages((from, to) => supabase.from('ebd_class_visitor_entries' as never).select('date,class_id,name').gte('date', cutoff).order('date').order('id').range(from, to)),
+      readPages((from, to) => supabase.from('ebd_call_status' as never).select('date,class_id,changed_by').gte('date', fromDate).order('date').order('class_id').range(from, to)),
+      readPages((from, to) => supabase.from('ebd_class_visitor_entries' as never).select('date,class_id,name').gte('date', fromDate).order('date').order('id').range(from, to)),
     ]);
 
     if (request !== requestId.current || !isReportScopeCurrent(scope)) return;
@@ -204,13 +221,21 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
     } catch {
       if (request === requestId.current && isReportScopeCurrent(scope)) setHistoryError(true);
     } finally {
-      if (request === requestId.current && isReportScopeCurrent(scope)) setLoading(false);
+      if (request === requestId.current) {
+        historyInFlight.current = false;
+        if (isReportScopeCurrent(scope)) setLoading(false);
+      }
     }
   };
 
+  useEffect(() => () => {
+    requestId.current++;
+    historyInFlight.current = false;
+  }, [period, sessionScope]);
+
   useEffect(() => {
-    void fetchHistory();
-    return () => { requestId.current++; };
+    // A background poll must let a slow read of the same period finish.
+    if (!historyInFlight.current) void fetchHistory();
   }, [period, refreshedAt, sessionScope]);
 
 

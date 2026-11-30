@@ -60,6 +60,7 @@ export const supabase = {
   },
   from(table: string) {
     if (!(table in tables)) throw new Error(`Unsupported isolated table ${table}`);
+    const ordering: { key: string; ascending: boolean }[] = [];
     const predicates: Array<(row: Row) => boolean> = []; let operation = 'read'; let body: Row | Row[] = {}; let bounds: [number, number] | undefined; let single = false;
     const filtered = () => tables[table].filter(row => {
       if (fixture.role === 'professor') {
@@ -72,7 +73,19 @@ export const supabase = {
     });
     const execute = async (): Promise<Result> => {
       await pause(); if (!fixture.valid || !fixture.authenticated) return denied();
-      if (operation === 'read') { let rows = filtered(); if (bounds) rows = rows.slice(bounds[0], bounds[1] + 1); return success(single ? rows[0] || null : rows); }
+      if (operation === 'read') {
+        let rows = filtered();
+        rows.sort((left, right) => {
+          for (const { key, ascending } of ordering) {
+            if (left[key] === right[key]) continue;
+            const comparison = left[key] < right[key] ? -1 : 1;
+            return ascending ? comparison : -comparison;
+          }
+          return 0;
+        });
+        if (bounds) rows = rows.slice(bounds[0], bounds[1] + 1);
+        return success(single ? rows[0] || null : rows);
+      }
       const values = Array.isArray(body) ? body : [body];
       const changes = operation === 'delete' || operation === 'update' ? filtered() : values;
       for (const row of changes) {
@@ -92,8 +105,10 @@ export const supabase = {
       fixture.writes.push({ operation, table, count: result.length }); fixture.onChange(); return success(single ? result[0] || null : result);
     };
     const chain = {
-      select() { return chain; }, order() { return chain; }, abortSignal() { return chain; },
+      select() { return chain; }, abortSignal() { return chain; },
+      order(key: string, { ascending = true } = {}) { ordering.push({ key, ascending }); return chain; },
       eq(key: string, value: unknown) { predicates.push(row => row[key] === value); return chain; },
+      gt(key: string, value: string) { predicates.push(row => String(row[key]) > value); return chain; },
       gte(key: string, value: string) { predicates.push(row => String(row[key]) >= value); return chain; },
       lte(key: string, value: string) { predicates.push(row => String(row[key]) <= value); return chain; },
       in(key: string, values: unknown[]) { predicates.push(row => values.includes(row[key])); return chain; },
