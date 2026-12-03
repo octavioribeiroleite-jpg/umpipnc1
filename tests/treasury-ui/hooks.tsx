@@ -18,7 +18,9 @@ export async function fetchTreasuryReport(){throw Error('Prévia isolada: geraç
 
 export async function setTreasuryAttachmentActive(){}
 
-export function useTreasuryIdentity(){return {user:{id:'fixture-admin'}};}
+export function useTreasuryIdentity() {
+  return { user: { id: 'fixture-admin' }, client: treasuryClient };
+}
 const fixturePins = new Map();
 export const treasuryClient = {rpc: async(name,args) => {
  if(name==='treasury_pin_status') return {data:[FUND,OTHER].map(fund_id=>({fund_id,configured:fixturePins.has(fund_id),active:fixturePins.get(fund_id)===true})),error:null};

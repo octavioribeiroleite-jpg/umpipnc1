@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as React from 'react';
 
 // Actual identity hook with isolated sessions/transports. No real tokens/network.
 const code = ts.transpileModule(readFileSync('src/hooks/useTreasuryIdentity.ts','utf8'), {
@@ -40,4 +41,20 @@ test('independent Home finance access keeps its separate session, transport and 
   const h=identity({directory:false});assert.equal(h.result.user.id,'old-saf');
   await h.query.queryFn({signal:new AbortController().signal});assert.deepEqual(h.calls,['independent-rpc']);
   assert.notEqual(h.query.queryKey[2],identity().query.queryKey[2]);
+});
+
+test('the isolated treasury preview reads society PIN status through its own client', async () => {
+  const fixture = ts.transpileModule(readFileSync('tests/treasury-ui/hooks.tsx', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  vm.runInNewContext(fixture.outputText, { exports, require(name) {
+    assert.equal(name, 'react');
+    return React;
+  } });
+  const { client } = exports.useTreasuryIdentity();
+  assert.equal(client, exports.treasuryClient);
+  const { data, error } = await client.rpc('treasury_pin_status');
+  assert.equal(error, null);
+  assert.ok(data.some(row => row.fund_id === exports.FUND && !row.configured));
 });
