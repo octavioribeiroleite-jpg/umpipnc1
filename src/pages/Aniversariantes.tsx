@@ -155,7 +155,7 @@ export default function Aniversariantes() {
 
         <YearCalendar birthdays={filteredAll} onEdit={canManage ? handleEdit : undefined} />
 
-        <BirthdayNotifications />
+        {canManage && <BirthdayNotifications />}
       </div>
 
       <BirthdayFormDialog

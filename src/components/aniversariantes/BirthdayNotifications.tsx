@@ -1,10 +1,15 @@
 import { Bell, CheckCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { QueryErrorState } from '@/components/ui/query-error-state';
 import { useBirthdayNotifications } from '@/hooks/useBirthdayNotifications';
 
 export function BirthdayNotifications() {
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useBirthdayNotifications();
+  const { notifications, unreadCount, isLoading, isError, isFetching, refetch, markAsRead, markAllAsRead } = useBirthdayNotifications();
+
+  if (isError) {
+    return <QueryErrorState message="Não foi possível carregar as notificações de aniversários." onRetry={() => { void refetch(); }} retrying={isFetching} />;
+  }
 
   if (notifications.length === 0) {
     return (
@@ -13,7 +18,9 @@ export function BirthdayNotifications() {
           <Bell className="h-5 w-5 text-primary" />
           <h2 className="font-semibold text-base">Notificações</h2>
         </div>
-        <p className="text-sm text-muted-foreground pl-7">Nenhuma notificação ainda.</p>
+        <p role="status" className="text-sm text-muted-foreground pl-7">
+          {isLoading ? 'Carregando notificações…' : 'Nenhuma notificação ainda.'}
+        </p>
       </div>
     );
   }

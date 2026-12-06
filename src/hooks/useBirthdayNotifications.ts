@@ -1,21 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import type { Tables } from '@/integrations/supabase/types';
 
-export interface BirthdayNotification {
-  id: string;
-  titulo: string;
-  mensagem: string;
-  tipo: string;
-  referencia_data: string;
-  lida: boolean;
-  payload: any;
-  created_at: string;
-}
+export type BirthdayNotification = Tables<'notificacoes_aniversarios'>;
 
 export function useBirthdayNotifications() {
   const queryClient = useQueryClient();
 
-  const { data: notifications = [], isLoading } = useQuery({
+  const { data: notifications = [], isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['notificacoes_aniversarios'],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -52,5 +44,5 @@ export function useBirthdayNotifications() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notificacoes_aniversarios'] }),
   });
 
-  return { notifications, unreadCount, isLoading, markAsRead, markAllAsRead };
+  return { notifications, unreadCount, isLoading, isError, isFetching, refetch, markAsRead, markAllAsRead };
 }

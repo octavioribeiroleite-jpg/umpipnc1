@@ -61,7 +61,6 @@ import { TodayBirthdays } from '@/components/aniversariantes/TodayBirthdays';
 import { WeekBirthdays } from '@/components/aniversariantes/WeekBirthdays';
 import { MonthBirthdays } from '@/components/aniversariantes/MonthBirthdays';
 import { YearCalendar } from '@/components/aniversariantes/YearCalendar';
-import { BirthdayNotifications } from '@/components/aniversariantes/BirthdayNotifications';
 import { WeekAnnouncementCard } from '@/components/aniversariantes/WeekAnnouncementCard';
 import { BirthdayFilters } from '@/components/aniversariantes/BirthdayFilters';
 import { BirthdayFormDialog } from '@/components/aniversariantes/BirthdayFormDialog';
@@ -235,7 +234,6 @@ export function SecretariaAniversariantes({ onSessionExpired }: { onSessionExpir
       )}
 
       <YearCalendar birthdays={filteredAll} onEdit={handleEdit} />
-      <BirthdayNotifications />
 
       <BirthdayFormDialog
         open={formOpen}
