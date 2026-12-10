@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   parseBrlToCents, centsToInput, formatCents, sumCents, safeCents,
   todayLocal, formatTreasuryDate, isTreasuryDate, validateTreasuryEntry,
-  validateTreasuryFund, treasuryStatementParams, treasuryError,
+  validateTreasuryFund, treasuryStatementParams, treasuryError, treasuryBankAvailability,
   decodeTreasuryDashboard, decodeTreasuryStatement, sameTreasuryEntry,
   insertTreasuryEntryIdempotently,
   MAX_TREASURY_AMOUNT_CENTS,
@@ -22,6 +22,27 @@ const entry = {
 };
 const totals = { income_cents: 15030, expense_cents: 5020, balance_cents: 10010, entry_count: 2 };
 const fund = { id: fundId, name: 'Sociedade de teste', abbreviation: 'TESTE', color: '#277463', ...totals };
+
+test('bank confirmation accepts the exact remaining cents and rejects an exhausted or insufficient movement', () => {
+  const bank = { id: 'bank-a', remaining_cents: 3750 };
+  assert.equal(treasuryBankAvailability(bank, null, 'confirmed', 3750).insufficient, false);
+  assert.equal(treasuryBankAvailability(bank, null, 'confirmed', 3751).insufficient, true);
+  const spent = { ...bank, remaining_cents: 0 };
+  assert.equal(treasuryBankAvailability(spent, null, 'confirmed', 0).insufficient, true);
+  assert.equal(treasuryBankAvailability(spent, null, 'confirmed', 10000).insufficient, true);
+  assert.equal(treasuryBankAvailability(spent, null, 'pending', 10000).insufficient, false);
+});
+
+test('editing a confirmed entry can reuse its own allocation only on its original bank movement', () => {
+  const bank = { id: 'bank-a', remaining_cents: 500 };
+  const previous = { bank_transaction_id: bank.id, amount_cents: 2000, status: 'confirmed' };
+  assert.deepEqual(treasuryBankAvailability(bank, previous, 'confirmed', 2500), { availableCents: 2500, insufficient: false });
+  assert.equal(treasuryBankAvailability(bank, previous, 'confirmed', 2501).insufficient, true);
+  assert.equal(treasuryBankAvailability(bank, { ...previous, status: undefined }, 'confirmed', 2500).insufficient, false);
+  for (const unallocated of [{ ...previous, status: 'pending' }, { ...previous, status: 'rejected' }, { ...previous, bank_transaction_id: 'bank-b' }]) {
+    assert.deepEqual(treasuryBankAvailability(bank, unallocated, 'confirmed', 501), { availableCents: 500, insufficient: true });
+  }
+});
 
 test('editing the last row out of a society or date filter returns to a populated statement page', () => {
   assert.equal(clampTreasuryPage(1, 21), 1);

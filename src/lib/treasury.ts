@@ -161,6 +161,19 @@ export function validateTreasuryEntry(entry: TreasuryEntryInput, today = todayLo
   if (!entry.description.trim() || entry.description.length > 500) throw new Error('Descreva a movimentação, com até 500 caracteres.');
 }
 
+export function treasuryBankAvailability(
+  movement: { id: string; remaining_cents: number },
+  previousEntry: Pick<TreasuryEntryInput, 'bank_transaction_id' | 'status' | 'amount_cents'> | null | undefined,
+  status: TreasuryStatus,
+  amountCents: number,
+) {
+  // The bank balance already excludes the amount of the confirmed entry being edited.
+  const allocatedHere = previousEntry?.bank_transaction_id === movement.id
+    && (previousEntry.status ?? 'confirmed') === 'confirmed';
+  const availableCents = movement.remaining_cents + (allocatedHere ? previousEntry.amount_cents : 0);
+  return { availableCents, insufficient: status === 'confirmed' && availableCents < Math.max(1, amountCents) };
+}
+
 export function validateTreasuryReview(entry: TreasuryEntryInput): void {
   if (entry.status === 'rejected' && (entry.review_note?.trim().length ?? 0) < 5) throw new Error('Informe o motivo da devolução, com pelo menos 5 caracteres.');
   if (entry.payment_method === 'opening' && entry.kind !== 'income') throw new Error('Saldo inicial deve ser uma entrada.');

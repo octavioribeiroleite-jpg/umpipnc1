@@ -10,6 +10,7 @@ import {
   formatCents,
   parseBrlToCents,
   todayLocal,
+  treasuryBankAvailability,
   validateTreasuryEntry,
   validateTreasuryReview,
   type TreasuryEntry,
@@ -104,6 +105,10 @@ export function TreasuryEntryDialog({
     setForm(current => ({ ...current, [field]: value }));
   };
 
+  const changeKind = (kind: EntryForm['kind']) => {
+    setForm(current => ({ ...current, kind, bank: '' }));
+  };
+
   const close = (nextOpen: boolean) => {
     if (!savingRef.current && !pending) onOpenChange(nextOpen);
   };
@@ -115,10 +120,17 @@ export function TreasuryEntryDialog({
     // An incomplete amount is normal while typing; validate it on submission.
   }
   const selectedFund = funds.find(fund => fund.id === (admin ? form.fund_id : receiptFundId));
+  const bankOptions = (bank.data ?? [])
+    .filter(movement => movement.kind === form.kind)
+    .map(movement => ({
+      movement,
+      ...treasuryBankAvailability(movement, entry, form.status, amountCents),
+    }));
+  const insufficientBank = bankOptions.some(option => option.movement.id === form.bank && option.insufficient);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (savingRef.current || pending) return;
+    if (savingRef.current || pending || insufficientBank) return;
     setError('');
     try {
       if (!admin && (entry || form.id)) throw new Error('Somente o administrador pode alterar um lançamento.');
@@ -189,13 +201,13 @@ export function TreasuryEntryDialog({
             {admin && <fieldset className="treasury-kind-options">
               <legend className="sr-only">Tipo de movimentação</legend>
               <label className={`treasury-kind-option ${form.kind === 'income' ? 'is-selected' : ''}`}>
-                <input type="radio" name={`${id}-kind`} value="income" checked={form.kind === 'income'} onChange={() => change('kind', 'income')} />
+                <input type="radio" name={`${id}-kind`} value="income" checked={form.kind === 'income'} onChange={() => changeKind('income')} />
                 <ArrowDownLeft size={19} aria-hidden="true" />
                 <span>Entrada</span>
                 {form.kind === 'income' && <Check size={15} className="treasury-kind-check" aria-hidden="true" />}
               </label>
               <label className={`treasury-kind-option treasury-kind-expense ${form.kind === 'expense' ? 'is-selected' : ''}`}>
-                <input type="radio" name={`${id}-kind`} value="expense" checked={form.kind === 'expense'} onChange={() => change('kind', 'expense')} />
+                <input type="radio" name={`${id}-kind`} value="expense" checked={form.kind === 'expense'} onChange={() => changeKind('expense')} />
                 <ArrowUpRight size={19} aria-hidden="true" />
                 <span>Saída</span>
                 {form.kind === 'expense' && <Check size={15} className="treasury-kind-check" aria-hidden="true" />}
@@ -247,7 +259,22 @@ export function TreasuryEntryDialog({
             </fieldset>}
             {admin && <details className="tr-composition" open={Boolean(form.shirt || form.monthly || form.capita) || undefined}><summary>Dividir valor / reservar per capita</summary><p className="treasury-field-help">Informe as partes do mesmo recebimento. O restante será classificado como outros. Separe a per capita da mensalidade para não somá-la duas vezes. Não crie outro lançamento para o mesmo Pix.</p><div className="treasury-form-row treasury-composition-row">{([['shirt', 'Camisa'], ['monthly', 'Mensalidade sem per capita'], ['capita', form.kind === 'expense' ? 'Per capita utilizada' : 'Per capita reservada']] as const).map(([key, label]) => <div className="treasury-field" key={key}><label htmlFor={`${id}-${key}`}>{label} (R$)</label><input id={`${id}-${key}`} inputMode="decimal" value={form[key]} placeholder="0,00" onChange={event => change(key, event.target.value)} /></div>)}</div></details>}
             {admin && <><div className="treasury-field"><label htmlFor={`${id}-status`}>Conferência</label><select id={`${id}-status`} value={form.status} onChange={event => change('status', event.target.value as EntryForm['status'])}><option value="pending">Aguardando confirmação</option><option value="confirmed">Confirmado</option><option value="rejected">Devolvido para conferência</option></select></div>
-            {['pix', 'transfer'].includes(form.payment_method) && <div className="treasury-field"><label htmlFor={`${id}-bank`}>Movimento do extrato bancário</label><select id={`${id}-bank`} value={form.bank} onChange={event => change('bank', event.target.value)} required={form.status === 'confirmed'}><option value="">Selecione o movimento conferido</option>{bank.data?.filter(item => item.kind === form.kind).map(item => <option key={item.id} value={item.id}>{item.reference} · {formatCents(item.amount_cents)} · livre {formatCents(item.remaining_cents)}</option>)}</select><p className="treasury-field-help">Cadastre o crédito ou débito em Conferência bancária. Um Pix pode ter várias partes, mas a soma confirmada não pode exceder o valor no banco.</p>{bank.error && <p role="alert">{bank.error.message}</p>}</div>}
+            {['pix', 'transfer'].includes(form.payment_method) && <div className="treasury-field">
+              <label htmlFor={`${id}-bank`}>Movimento do extrato bancário</label>
+              <select id={`${id}-bank`} value={form.bank} onChange={event => change('bank', event.target.value)}
+                required={form.status === 'confirmed'} aria-invalid={insufficientBank || undefined}
+                aria-describedby={insufficientBank ? `${id}-bank-error` : `${id}-bank-help`}>
+                <option value="">Selecione o movimento conferido</option>
+                {bankOptions.map(({ movement, availableCents, insufficient }) => (
+                  <option key={movement.id} value={movement.id} disabled={insufficient}>
+                    {movement.reference} · {formatCents(movement.amount_cents)} · disponível para este lançamento {formatCents(availableCents)}
+                  </option>
+                ))}
+              </select>
+              <p id={`${id}-bank-help`} className="treasury-field-help">Escolha um movimento com saldo suficiente para confirmar o lançamento. Créditos e débitos podem ser cadastrados em Conferência bancária.</p>
+              {insufficientBank && <p id={`${id}-bank-error`} className="treasury-form-error" role="alert">O valor supera o saldo disponível neste movimento. Ajuste o valor ou escolha outro movimento.</p>}
+              {bank.error && <p role="alert">{bank.error.message}</p>}
+            </div>}
             <div className="treasury-field"><label htmlFor={`${id}-note`}>Observação da conferência</label><textarea id={`${id}-note`} rows={2} value={form.note} maxLength={500} onChange={event => change('note', event.target.value)} placeholder="Motivo da devolução ou justificativa para dinheiro / saldo inicial" /></div></>}
           </fieldset>
 
@@ -260,7 +287,7 @@ export function TreasuryEntryDialog({
             </div>
             <div className="treasury-form-actions">
               <button type="button" className="treasury-form-cancel" disabled={pending} onClick={() => close(false)}>Cancelar</button>
-              <button type="submit" className="treasury-form-submit" disabled={pending || funds.length === 0 || (!admin && !receiptFundId)}>
+              <button type="submit" className="treasury-form-submit" disabled={pending || insufficientBank || funds.length === 0 || (!admin && !receiptFundId)}>
                 {pending ? <LoaderCircle className="treasury-spinner" size={17} aria-hidden="true" /> : <Check size={17} aria-hidden="true" />}
                 {pending ? 'Salvando…' : editing ? 'Salvar conferência' : admin ? 'Registrar lançamento' : 'Registrar recebimento'}
               </button>
