@@ -514,7 +514,7 @@ export function generateEbdPeriodPDF(params: GenerateEbdPeriodPDFParams) {
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(80, 80, 80);
-  doc.text('Domingos', cols[0], statsY);
+  doc.text('Encontros', cols[0], statsY);
   doc.text('Média presentes', cols[1], statsY);
   doc.text('Visitantes', cols[2], statsY);
   doc.text('Frequência média', cols[3], statsY);
@@ -532,14 +532,14 @@ export function generateEbdPeriodPDF(params: GenerateEbdPeriodPDFParams) {
   doc.text(`${avgPct}%`, cols[3], statsY + 8);
   y += 34;
 
-  // === FREQUÊNCIA POR DOMINGO ===
+  // === FREQUÊNCIA POR ENCONTRO ===
   checkPage(20);
   doc.setFillColor(...ebdPdfPalette.dark);
   doc.roundedRect(margin, y, contentWidth, 8, 2, 2, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(9);
   doc.setFont('helvetica', 'bold');
-  doc.text('FREQUÊNCIA POR DOMINGO', margin + 5, y + 5.5);
+  doc.text('FREQUÊNCIA POR ENCONTRO', margin + 5, y + 5.5);
   y += 12;
 
   doc.setFontSize(8);
@@ -764,7 +764,7 @@ export function generateEbdQuarterlyPDF(params: GenerateEbdQuarterlyPDFParams) {
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(80, 80, 80);
-  doc.text('Domingos', cols[0], sY);
+  doc.text('Encontros', cols[0], sY);
   doc.text('Média presentes', cols[1], sY);
   doc.text('Visitantes', cols[2], sY);
   doc.text('Frequência média', cols[3], sY);
@@ -781,8 +781,8 @@ export function generateEbdQuarterlyPDF(params: GenerateEbdQuarterlyPDFParams) {
   doc.text(`${avgPct}%`, cols[3], sY + 8);
   y += 34;
 
-  // === FREQUÊNCIA POR DOMINGO (GERAL) ===
-  sectionBar('FREQUÊNCIA POR DOMINGO (GERAL)');
+  // === FREQUÊNCIA POR ENCONTRO (GERAL) ===
+  sectionBar('FREQUÊNCIA POR ENCONTRO (GERAL)');
   doc.setFontSize(8);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(100, 100, 100);
@@ -826,7 +826,8 @@ export function generateEbdQuarterlyPDF(params: GenerateEbdQuarterlyPDFParams) {
   [...classesDetail]
     .sort((a, b) => b.avgPercentage - a.avgPercentage)
     .forEach(cls => {
-      checkPage(24);
+      // Keep the class and column headings (25 mm) with the first attendance row (8 mm).
+      checkPage(33);
       // Class header band
       doc.setFillColor(...ebdPdfPalette.dark);
       doc.roundedRect(margin, y, contentWidth, 10, 2, 2, 'F');
@@ -844,11 +845,11 @@ export function generateEbdQuarterlyPDF(params: GenerateEbdQuarterlyPDFParams) {
       );
       y += 15;
 
-      // Per-Sunday table for class
+      // Attendance by meeting for this class.
       doc.setFontSize(8);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(120, 120, 120);
-      doc.text('Frequência domingo a domingo', margin + 3, y);
+      doc.text('Frequência por encontro', margin + 3, y);
       y += 4;
       doc.setTextColor(100, 100, 100);
       doc.text('Data', margin + 3, y);
@@ -889,13 +890,13 @@ export function generateEbdQuarterlyPDF(params: GenerateEbdQuarterlyPDFParams) {
       doc.setTextColor(255, 255, 255);
       doc.setFontSize(8);
       doc.setFont('helvetica', 'bold');
-      doc.text(`ALUNOS (${cls.students.length})`, margin + 4, y + 5);
+      doc.text(`ALUNOS NOS DOMINGOS REGISTRADOS (${cls.students.length})`, margin + 4, y + 5);
       y += 10;
       if (cls.students.length === 0) {
         doc.setFontSize(8.5);
         doc.setFont('helvetica', 'italic');
         doc.setTextColor(120, 120, 120);
-        doc.text('Nenhum aluno cadastrado nesta sala.', margin + 4, y);
+        doc.text('Sem registros de frequência aos domingos neste período.', margin + 4, y);
         y += 8;
       } else {
         doc.setFontSize(8);

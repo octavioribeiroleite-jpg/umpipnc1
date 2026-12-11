@@ -363,10 +363,10 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
     try {
       const snapshotVersion = historySnapshotVersion;
       assertEbdSnapshotCurrent(snapshotVersion);
-      const sundayDates = filteredDayRecords.map(r => r.date);
+      const meetingDates = filteredDayRecords.map(r => r.date);
 
       // Fetch visitor data for the period
-      const minDate = [...sundayDates].sort()[0];
+      const minDate = [...meetingDates].sort()[0];
       const [entriesResult, countsResult] = await Promise.all([
         supabase.from('ebd_class_visitor_entries').select('class_id, date, name').gte('date', minDate),
         supabase.from('ebd_class_visitors').select('class_id, date, visitor_count').gte('date', minDate),
@@ -376,10 +376,10 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
       if (entriesResult.error) throw entriesResult.error;
       if (countsResult.error) throw countsResult.error;
       const visitorEntries = entriesResult.data, visitorCounts = countsResult.data;
-      const entriesInPeriod = (visitorEntries || []).filter(v => sundayDates.includes(v.date));
-      const countsInPeriod = (visitorCounts || []).filter(v => sundayDates.includes(v.date));
+      const entriesInPeriod = (visitorEntries || []).filter(v => meetingDates.includes(v.date));
+      const countsInPeriod = (visitorCounts || []).filter(v => meetingDates.includes(v.date));
 
-      // General per-Sunday rows
+      // General totals for each meeting in the period.
       const days = filteredDayRecords.map(r => ({
         date: r.date,
         present: r.presentStudents,
@@ -747,7 +747,7 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
             </div>
             <div>
               <p className="text-2xl font-bold text-primary">{totalMembers}</p>
-              <p className="text-xs text-muted-foreground leading-tight">Alunos no histórico</p>
+              <p className="text-xs text-muted-foreground leading-tight">Alunos nos domingos registrados</p>
             </div>
             <div>
               <p className="text-2xl font-bold text-primary">{metrics.avgAll}%</p>
@@ -759,7 +759,7 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground uppercase tracking-wide">Melhor domingo</p>
+              <p className="text-xs text-muted-foreground uppercase tracking-wide">Maior frequência</p>
               {metrics.best ? (
                 <div className="flex items-center gap-1">
                   <TrendingUp className="h-3.5 w-3.5 text-green-600" />
@@ -769,7 +769,7 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
               ) : <span className="text-xs text-muted-foreground">—</span>}
             </div>
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground uppercase tracking-wide">Pior domingo</p>
+              <p className="text-xs text-muted-foreground uppercase tracking-wide">Menor frequência</p>
               {metrics.worst ? (
                 <div className="flex items-center gap-1">
                   <TrendingDown className="h-3.5 w-3.5 text-red-500" />
@@ -866,7 +866,7 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
               <Users className="h-5 w-5" />
               Alunos da turma: {selectedClass?.name}
             </ResponsiveDialogTitle>
-            <ResponsiveDialogDescription>{periodLabel}. Presenças e frequência dos alunos desta turma.</ResponsiveDialogDescription>
+            <ResponsiveDialogDescription>{periodLabel}. Frequência dos alunos desta turma nos domingos registrados.</ResponsiveDialogDescription>
           </ResponsiveDialogHeader>
 
           <ScrollArea className="h-[min(60dvh,30rem)] pr-1">
@@ -893,7 +893,7 @@ export default function HistoricoTab({ sessionScope = 'historical', classes, stu
                   );
                 })
               ) : (
-                <p className="text-sm text-muted-foreground">Nenhum aluno nesta turma.</p>
+                <p className="text-sm text-muted-foreground">Sem registros de frequência aos domingos neste período.</p>
               )}
             </div>
           </ScrollArea>

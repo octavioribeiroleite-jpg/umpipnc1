@@ -12,10 +12,20 @@ const version = () => queueDomain.captureEbdSnapshot();
 let saved = [];
 class CapturedPDF extends RealPDF {
   constructor() {
-    super(); this.capturedText=[];
-    const originalText=this.text.bind(this);
-    this.text=(text,...args)=>{this.capturedText.push(String(text));return originalText(text,...args);};
-    this.save=name=>{saved.push({name,text:this.capturedText,bytes:Buffer.from(this.output('arraybuffer'))});return this;};
+    super();
+    const text = [];
+    const textByPage = [];
+    const originalText = this.text.bind(this);
+    this.text = (value, ...args) => {
+      const page = this.internal.getCurrentPageInfo().pageNumber - 1;
+      (textByPage[page] ??= []).push(String(value));
+      text.push(String(value));
+      return originalText(value, ...args);
+    };
+    this.save = name => {
+      saved.push({ name, text, textByPage, bytes: Buffer.from(this.output('arraybuffer')) });
+      return this;
+    };
   }
 }
 globalThis.__pdfSnapshot={jsPDF:CapturedPDF,format,ptBR,logoBase64:'',assertAttendanceConfirmed,assertEbdSnapshotCurrent:queueDomain.assertEbdSnapshotCurrent};
@@ -89,6 +99,49 @@ function historyHelper(name) {
 }
 const filterHistoryDays=historyHelper('filterHistoryDays');
 const historyStudentStats=historyHelper('historyStudentStats');
+
+test('weekday meetings appear in period and quarterly reports without implying Sunday attendance or an empty class', () => {
+  const friday = { date: '2026-12-04', present: 1, total: 1, percentage: 100, visitorCount: 0 };
+  const roster = [{ ...pupil, name: 'Aluno fictício', active: true, created_at: '2026-01-01T12:00:00Z' }];
+  const attendance = [{ ...row(true), date: friday.date }];
+  const students = historyStudentStats(roster, attendance, [friday], group.id);
+  assert.deepEqual(students, []);
+
+  const period = { snapshotVersion: version(), periodLabel: 'Dezembro', days: [friday] };
+  const classroom = { name: group.name, totalPresent: 1, avgPercentage: 100 };
+  pdf.generateEbdPeriodPDF({ ...period, classes: [classroom] });
+  pdf.generateEbdQuarterlyPDF({ ...period, classesDetail: [
+    { ...classroom, totalVisitors: 0, days: [{ ...friday, visitorNames: [] }], students },
+  ] });
+
+  assert.equal(saved.length, 2);
+  for (const report of saved) {
+    assert.ok(report.text.includes('04/12/2026'));
+    assert.ok(report.text.includes('Encontros'));
+    assert.ok(report.text.some(label => label.startsWith('FREQUÊNCIA POR ENCONTRO')));
+    assert.ok(report.text.includes('100%'));
+  }
+  assert.ok(saved[1].text.includes('Sem registros de frequência aos domingos neste período.'));
+  assert.ok(!saved[1].text.includes('Nenhum aluno cadastrado nesta sala.'));
+});
+
+test('a quarterly class heading stays on the page with its first attendance row', () => {
+  const friday = { date: '2026-12-04', present: 4, total: 8, percentage: 50, visitorCount: 0 };
+  const sunday = { ...friday, date: '2026-12-06', present: 3, total: 5, percentage: 60 };
+  const firstClassDay = { ...sunday, date: friday.date, visitorNames: [] };
+  const classesDetail = [
+    { name: 'Turma maior', totalPresent: 6, avgPercentage: 60, totalVisitors: 0,
+      days: [firstClassDay, { ...sunday, visitorNames: [] }],
+      students: Array.from({ length: 5 }, (_, i) => ({
+        name: `Aluno ${i + 1}`, present: Number(i < 3), total: 1, percentage: i < 3 ? 100 : 0,
+      })) },
+    { name: 'Turma menor', totalPresent: 1, avgPercentage: 33, totalVisitors: 0,
+      days: [{ ...friday, present: 1, total: 3, percentage: 33, visitorNames: [] }], students: [] },
+  ];
+  pdf.generateEbdQuarterlyPDF({ snapshotVersion: version(), periodLabel: 'Dezembro', days: [friday, sunday], classesDetail });
+  const classPage = saved[0].textByPage.find(lines => lines.includes('Turma menor'));
+  assert.ok(classPage?.includes('1/3'), 'The class heading and first row must appear together');
+});
 
 function deferred() {let resolve;const promise=new Promise(done=>{resolve=done;});return {promise,resolve};}
 function readBackend() {
