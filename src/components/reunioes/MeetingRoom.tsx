@@ -198,10 +198,22 @@ function Notes({
   );
 }
 
-function Agenda({ room, run, busy, previous }: { room: Room; run: Run; busy: boolean; previous: Topic[] }) {
+function Agenda({
+  room,
+  run,
+  busy,
+  previous,
+  readOnly,
+}: {
+  readOnly: boolean;
+  room: Room;
+  run: Run;
+  busy: boolean;
+  previous: Topic[];
+}) {
   const [title, setTitle] = useState(''),
     [detail, setDetail] = useState('');
-  const editable = ['prepare', 'live'].includes(room.phase);
+  const editable = !readOnly && ['prepare', 'live'].includes(room.phase);
   const pending = previous.filter((p) => !room.topics.some((t) => t.title === p.title));
   const names = { open: 'Em pauta', discussed: 'Discutido', later: 'Adiado' };
   return (
@@ -305,6 +317,44 @@ const openingFields = {
   prayer: 'Devocional, leitura e oração',
   pending: 'Pendências anteriores',
 };
+const stages = [
+  ['prepare', 'Preparação'],
+  ['live', 'Reunião'],
+  ['review', 'Revisão'],
+  ['done', 'Ata'],
+] as const;
+
+function OpeningRecord({ room }: { room: Room }) {
+  const fields = Object.entries({
+    ...openingFields,
+    guests: 'Outros presentes',
+    present: 'Presentes',
+  }).filter(([key]) => room.opening?.[key]?.trim());
+  return (
+    <section className="mr-panel">
+      <h2>
+        <BookOpen />
+        Abertura da reunião
+      </h2>
+      {room.started && (
+        <p className="mr-hint">
+          Início às {clock(room.started)}
+          {room.ended && ' · Encerramento às ' + clock(room.ended)}
+        </p>
+      )}
+      {fields.length === 0 && (
+        <p className="mr-hint">Nenhuma informação adicional foi registrada na abertura.</p>
+      )}
+      {fields.map(([key, label]) => (
+        <div key={key}>
+          <strong>{label}</strong>
+          <p className="whitespace-pre-wrap">{room.opening?.[key]}</p>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
   const [room, setRoom] = useState(initial),
     [busy, setBusy] = useState(false),
@@ -397,8 +447,13 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
   const present = Object.values(room.attendance || {}).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const readers = Object.values(room.readers || {}).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const [closing, setClosing] = useState(false);
+  // Consultation is local. Only explicit meeting commands change the shared phase.
+  const [view, setView] = useState<Room['phase']>(phase);
+  const currentIndex = stages.findIndex(([key]) => key === phase);
+  const browsing = view !== phase;
   const [showAgenda, setShowAgenda] = useState(false);
   useEffect(() => {
+    setView(phase);
     setClosing(false);
     setShowAgenda(false);
   }, [phase]);
@@ -411,7 +466,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
           <span className="meeting-cover__status rounded-full px-3 py-1 text-xs font-semibold">
             {labels[phase]}
           </span>
-          {(prep || active) && (
+          {!browsing && (prep || active) && (
             <button type="button" className="min-h-11 text-sm underline underline-offset-4" onClick={onEdit}>
               Editar título e data
             </button>
@@ -430,21 +485,35 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
           {room.started && <span>· Início {clock(room.started)}</span>}
         </div>
       </header>
-      <ol className="mr-steps">
-        {['Preparação', 'Reunião', 'Revisão', 'Ata'].map((s, i) => {
-          const index = Object.keys(labels).indexOf(phase);
-          return (
-            <li
-              key={s}
-              data-step={i === index ? 'now' : i < index ? 'past' : 'next'}
-              aria-current={i === index ? 'step' : undefined}
-            >
-              {i < index ? <Check /> : null}
-              {s}
+      <nav aria-label="Etapas da reunião">
+        <ol className="mr-steps">
+          {stages.map(([key, title], i) => (
+            <li key={key} data-step={view === key ? 'now' : i <= currentIndex ? 'past' : 'next'}>
+              <button
+                type="button"
+                disabled={i > currentIndex}
+                aria-current={view === key ? 'step' : undefined}
+                onClick={() => {
+                  setView(key);
+                  setShowAgenda(false);
+                  setClosing(false);
+                }}
+              >
+                {i < currentIndex && <Check aria-hidden />}
+                {title}
+              </button>
             </li>
-          );
-        })}
-      </ol>
+          ))}
+        </ol>
+      </nav>
+      {browsing && (
+        <div className="mr-row mr-back">
+          <span>Somente leitura</span>
+          <button type="button" onClick={() => setView(phase)}>
+            Voltar à {stages[currentIndex][1]} <ChevronRight />
+          </button>
+        </div>
+      )}
       <section className="mr-attendance" aria-live="polite">
         <div className="flex flex-wrap items-center gap-2">
           <Users aria-hidden />
@@ -466,7 +535,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
         )}
       </section>
       {offline && <p role="alert">Sem atualização. Verifique sua conexão antes de prosseguir.</p>}
-      {active && (
+      {active && !browsing && (
         <nav className="mr-switch" aria-label="Área da reunião">
           <button aria-pressed={!showAgenda} onClick={() => setShowAgenda(false)}>
             Anotações
@@ -476,8 +545,13 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
           </button>
         </nav>
       )}
-      <div className="mr-grid" data-mobile={active ? (showAgenda ? 'agenda' : 'notes') : undefined}>
+      <div
+        className="mr-grid"
+        data-view={view}
+        data-mobile={active && !browsing ? (showAgenda ? 'agenda' : 'notes') : undefined}
+      >
         <div className="space-y-3">
+          {view === 'prepare' && !prep && <OpeningRecord room={room} />}
           {prep && (
             <section className="mr-panel">
               <h2>
@@ -511,20 +585,33 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
             </section>
           )}
           {(phase === 'review' || phase === 'done') && (
-            <Review key={phase} room={room} mid={mid} sid={sid} people={people} run={run} busy={busy} />
+            <div hidden={view !== 'review' && view !== 'done'}>
+              <Review
+                key={phase}
+                room={room}
+                mid={mid}
+                sid={sid}
+                people={people}
+                run={run}
+                busy={busy}
+                showRevision={view === 'review'}
+              />
+            </div>
           )}
           {!prep && (
-            <Notes
-              room={room}
-              device={device}
-              uid={uid}
-              sid={sid}
-              mid={mid}
-              merge={merge}
-              onPending={setPending}
-            />
+            <div hidden={view !== 'live' && (active || !pending)}>
+              <Notes
+                room={room}
+                device={device}
+                uid={uid}
+                sid={sid}
+                mid={mid}
+                merge={merge}
+                onPending={setPending}
+              />
+            </div>
           )}
-          {active && (
+          {active && !browsing && (
             <section className="mr-panel">
               <h2>
                 <Sparkles />
@@ -563,7 +650,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
           )}
         </div>
         <div className="mr-side space-y-3">
-          {room.opening && (
+          {room.opening && view !== 'prepare' && (
             <section className="mr-panel">
               <details open={!!room.opening.goal}>
                 <summary>
@@ -582,7 +669,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
               </details>
             </section>
           )}
-          <Agenda room={room} run={run} busy={busy} previous={previous} />
+          <Agenda room={room} readOnly={browsing} run={run} busy={busy} previous={previous} />
         </div>
       </div>
     </div>
@@ -590,6 +677,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
 }
 
 function Review({
+  showRevision,
   room,
   mid,
   sid,
@@ -601,6 +689,7 @@ function Review({
   mid: string;
   sid: string;
   people: Person[];
+  showRevision: boolean;
   run: Run;
   busy: boolean;
 }) {
@@ -687,6 +776,38 @@ function Review({
       toast.error('Selecione e copie o texto manualmente.');
     }
   };
+  if (done && showRevision)
+    return (
+      <section className="mr-panel">
+        <h2>
+          <Sparkles />
+          Revisão final
+        </h2>
+        <p className="mr-hint">Conteúdo salvo na aprovação da ata.</p>
+        <p className="whitespace-pre-wrap">{draft.minutes}</p>
+        {draft.message && (
+          <div>
+            <h3>Mensagem para WhatsApp</h3>
+            <p className="whitespace-pre-wrap">{draft.message}</p>
+          </div>
+        )}
+        {(['tasks', 'events'] as const).map((kind) => (
+          <div key={kind}>
+            <h3>{kind === 'tasks' ? 'Tarefas' : 'Eventos'}</h3>
+            {!draft[kind].length && <p className="mr-hint">Nenhuma proposta registrada.</p>}
+            {draft[kind].map((item, i) => (
+              <article key={i}>
+                <strong>{item.title || 'Sem título'}</strong>
+                <p className="mr-hint">
+                  {item.approved ? 'Aprovado' : 'Não selecionado'}
+                  {item.date && ' · ' + item.date.split('-').reverse().join('/')}
+                </p>
+              </article>
+            ))}
+          </div>
+        ))}
+      </section>
+    );
   if (done)
     return (
       <section className="mr-panel">
