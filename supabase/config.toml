@@ -84,3 +84,6 @@ verify_jwt = false
 
 [functions.meeting-review]
 verify_jwt = true
+
+[functions.meeting-summary]
+verify_jwt = true

@@ -1,3 +1,4 @@
+import { LiveSummary, currentMessage } from './LiveSummary';
 import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
@@ -182,6 +183,7 @@ function Notes({
               Iniciar reunião <ChevronRight />
             </Button>
           )}
+          <LiveSummary room={room} sid={sid} mid={mid} waiting={dirty || saving || offline || !!error} />
           <details>
             <summary>{note.name || 'Identificar meu bloco (opcional)'}</summary>{' '}
             <Input
@@ -388,7 +390,8 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
     setRoom((prev) =>
       data.revision > prev.revision ||
       (data.revision === prev.revision &&
-        Object.keys(data.readers || {}).length > Object.keys(prev.readers || {}).length)
+        ((data.preview?.revision ?? -1) > (prev.preview?.revision ?? -1) ||
+          Object.keys(data.readers || {}).length > Object.keys(prev.readers || {}).length))
         ? data
         : prev,
     );
@@ -716,7 +719,7 @@ function Review({
       : ['Não houve anotações. Nenhuma decisão foi registrada.']),
   ].join('\n');
   const [draft, setDraft] = useState<Draft>(
-    room.draft || { minutes: fallback, message: '', tasks: [], events: [] },
+    room.draft || { minutes: fallback, message: currentMessage(room), tasks: [], events: [] },
   );
   const [version, setVersion] = useState(room.revision),
     [generating, generate] = useState(false),

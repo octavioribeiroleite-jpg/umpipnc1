@@ -22,12 +22,14 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
   await db.exec(readFileSync('supabase/migrations/20261216123755_room_calendar_scope.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261216124514_room_attendance.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261216231402_meeting_writing.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261216233314_live_meeting_summary.sql', 'utf8'));
   await db.exec(
     'alter table events enable row level security; create policy calendar on events for select using(true);grant select on events to authenticated,anon;set role authenticated',
   );
   let mid = null;
   const call = async (op, p = {}, sid = a) =>
     (await db.query('select meeting_room($1,$2,$3,$4) r', [mid, sid, op, p])).rows[0].r;
+  const preview=async(answer=null,revision=null)=>(await db.query('select meeting_preview($1,$2,$3,$4) r',[mid,a,answer,revision])).rows[0].r;
   for (let n of [0, 2]) {
     mid = (
       await call('create', {
@@ -36,6 +38,7 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
       })
     ).id;
     await db.exec(`set test.sid='${b}'`);
+    await assert.rejects(preview());
     await assert.rejects(call('enter'));
     await assert.rejects(call('read'));
     await assert.rejects(call('read', {}, b));
@@ -51,9 +54,19 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
     assert.deepEqual(await call('enter'), first);
     let d = await call('add', { title: 'Pauta' });
     await call('topic', { id: d.topics[0].id, state: 'later' });
+    assert.deepEqual(await preview(),{empty:true})
     if (n) {
       d = await call('note', { device: a, body: 'Antes de iniciar', version: 0 });
       assert.equal(d.phase, 'prepare');
+      const source=await preview()
+      assert.deepEqual(source.entries,['Antes de iniciar'])
+      assert.ok((await preview()).retry>0)
+      assert.deepEqual(await preview('Velho',source.revision-1),{changed:true})
+      const saved=await preview('Resumo',source.revision)
+      assert.equal(saved.preview.message,'Resumo')
+      assert.deepEqual(await preview(),saved)
+      assert.equal((await call('read')).revision,source.revision)
+      assert.deepEqual((await call('read')).preview,saved.preview)
       assert.equal((await call('read')).notes[a + ':' + a].body, 'Antes de iniciar');
     }
     d = await call('start', { people: [a], opening: { goal: 'Teste' } });
@@ -71,6 +84,7 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
     await assert.rejects(call('review', { revision: -1 }));
     d = await call('review', { revision: d.revision });
     await assert.rejects(call('note', { device: a, body: 'Alterar', version: 1 }));
+    await assert.rejects(preview());
     await call('ai');
     await assert.rejects(call('ai'));
     const draft = {

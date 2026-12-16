@@ -1,0 +1,130 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Copy, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { StudyWhatsAppPreview } from '@/components/estudos/StudyWhatsAppPreview';
+import { supabase } from '@/integrations/supabase/client';
+import { formatStudySummaryForWhatsApp } from '../../../supabase/functions/summarize-study/study-whatsapp';
+import type { Room } from './room';
+
+function signature(versions: Record<string, number>) {
+  return JSON.stringify(
+    Object.keys(versions)
+      .sort()
+      .map((k) => [k, versions[k]]),
+  );
+}
+function notesKey(room: Room) {
+  return signature(
+    Object.fromEntries(
+      Object.entries(room.notes)
+        .filter(([, n]) => n.body.trim())
+        .map(([k, n]) => [k, n.version]),
+    ),
+  );
+}
+export function currentMessage(room: Room) {
+  return room.preview && signature(room.preview.versions) === notesKey(room)
+    ? formatStudySummaryForWhatsApp(room.preview.message)
+    : '';
+}
+export function LiveSummary({
+  room,
+  sid,
+  mid,
+  waiting,
+}: {
+  room: Room;
+  sid: string;
+  mid: string;
+  waiting: boolean;
+}) {
+  const [local, setLocal] = useState<Room['preview']>();
+  const [busy, setBusy] = useState(false);
+  const [retryAt, retry] = useState(0);
+  const [failed, fail] = useState('');
+  const [manual, setManual] = useState(false);
+  const preview = (local?.revision ?? -1) > (room.preview?.revision ?? -1) ? local : room.preview;
+  const key = notesKey(room);
+  const empty = key === '[]';
+  const fresh = preview && signature(preview.versions) === key;
+  const message = !empty && preview ? formatStudySummaryForWhatsApp(preview.message) : '';
+  const update = useCallback(async () => {
+    setBusy(true);
+    fail('');
+    retry(0);
+    try {
+      const { data, error } = await supabase.functions.invoke('meeting-summary', { body: { mid, sid } });
+      if (error) throw error;
+      if (data?.preview?.message) setLocal(data.preview);
+      else if (data?.retry || data?.changed || data?.empty) retry(Date.now() + 1000 * (data.retry || 5));
+      else throw Error();
+    } catch {
+      fail(key);
+    } finally {
+      setBusy(false);
+    }
+  }, [mid, sid, key]);
+  useEffect(() => {
+    if (empty || waiting || fresh || busy || failed === key) return;
+    const timer = setTimeout(update, Math.max(5000, retryAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [empty, waiting, fresh, busy, failed, key, update, retryAt]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(message);
+      toast.success('Resumo copiado');
+      setManual(false);
+    } catch {
+      setManual(true);
+    }
+  }
+  return (
+    <div className="grid min-w-0 gap-3 border-t pt-4">
+      <h2>
+        <Sparkles />
+        Resumo para WhatsApp
+      </h2>
+      <small role="status">
+        {waiting
+          ? 'Aguardando o salvamento das anotações…'
+          : empty
+            ? 'A IA vai resumir as anotações da diretoria aqui enquanto vocês escrevem.'
+            : busy
+              ? 'Atualizando resumo…'
+              : fresh
+                ? 'Resumo atualizado. Confira antes de compartilhar.'
+                : failed === key
+                  ? 'Não foi possível atualizar. Tente novamente.'
+                  : retryAt
+                    ? 'Novas anotações. Atualização automática em instantes…'
+                    : 'A IA vai atualizar o resumo após uma pausa na escrita.'}
+      </small>
+      {message && <StudyWhatsAppPreview message={message} />}
+      {manual && message && (
+        <textarea
+          aria-label="Selecione e copie o resumo"
+          readOnly
+          rows={6}
+          value={message}
+          onFocus={(e) => e.currentTarget.select()}
+        />
+      )}
+      {!empty && (
+        <div className="mr-row">
+          {!fresh && !retryAt && (
+            <Button variant="outline" disabled={busy || waiting} onClick={update}>
+              {failed === key ? 'Tentar novamente' : 'Atualizar agora'}
+            </Button>
+          )}
+          {message && (
+            <Button variant="outline" disabled={waiting || !fresh} onClick={copy}>
+              <Copy />
+              Copiar resumo
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
