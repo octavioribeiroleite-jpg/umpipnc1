@@ -48,6 +48,7 @@ function deviceId() {
   }
 }
 function Notes({
+  meeting,
   onStart,
   busy,
   offline,
@@ -59,6 +60,7 @@ function Notes({
   merge,
   onPending,
 }: {
+  meeting: Props['meeting'];
   room: Room;
   device: string;
   uid: string;
@@ -183,7 +185,13 @@ function Notes({
               Iniciar reunião <ChevronRight />
             </Button>
           )}
-          <LiveSummary room={room} sid={sid} mid={mid} waiting={dirty || saving || offline || !!error} />
+          <LiveSummary
+            meeting={meeting}
+            room={room}
+            sid={sid}
+            mid={mid}
+            waiting={dirty || saving || offline || !!error}
+          />
           <details>
             <summary>{note.name || 'Identificar meu bloco (opcional)'}</summary>{' '}
             <Input
@@ -575,6 +583,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
           {(phase === 'review' || phase === 'done') && (
             <div hidden={view !== 'review' && view !== 'done'}>
               <Review
+                meeting={meeting}
                 key={phase}
                 room={room}
                 mid={mid}
@@ -588,6 +597,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
           )}
           <div hidden={!prep && view !== 'live' && (active || !pending)}>
             <Notes
+              meeting={meeting}
               room={room}
               device={device}
               uid={uid}
@@ -682,6 +692,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
 }
 
 function Review({
+  meeting,
   showRevision,
   room,
   mid,
@@ -690,6 +701,7 @@ function Review({
   run,
   busy,
 }: {
+  meeting: Props['meeting'];
   room: Room;
   mid: string;
   sid: string;
@@ -719,7 +731,7 @@ function Review({
       : ['Não houve anotações. Nenhuma decisão foi registrada.']),
   ].join('\n');
   const [draft, setDraft] = useState<Draft>(
-    room.draft || { minutes: fallback, message: currentMessage(room), tasks: [], events: [] },
+    room.draft || { minutes: fallback, message: currentMessage(room, meeting), tasks: [], events: [] },
   );
   const [version, setVersion] = useState(room.revision),
     [generating, generate] = useState(false),

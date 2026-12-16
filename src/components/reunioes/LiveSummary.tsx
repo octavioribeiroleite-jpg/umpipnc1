@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Copy, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { StudyWhatsAppPreview } from '@/components/estudos/StudyWhatsAppPreview';
+import { MeetingMessage, formatMeetingMessage, type MeetingInfo } from './MeetingMessage';
 import { supabase } from '@/integrations/supabase/client';
-import { formatStudySummaryForWhatsApp } from '../../../supabase/functions/summarize-study/study-whatsapp';
 import type { Room } from './room';
 
 function signature(versions: Record<string, number>) {
@@ -23,20 +22,22 @@ function notesKey(room: Room) {
     ),
   );
 }
-export function currentMessage(room: Room) {
+export function currentMessage(room: Room, meeting: MeetingInfo) {
   return room.preview && signature(room.preview.versions) === notesKey(room)
-    ? formatStudySummaryForWhatsApp(room.preview.message)
+    ? formatMeetingMessage(room.preview.message, meeting)
     : '';
 }
 export function LiveSummary({
   room,
   sid,
   mid,
+  meeting,
   waiting,
 }: {
   room: Room;
   sid: string;
   mid: string;
+  meeting: MeetingInfo;
   waiting: boolean;
 }) {
   const [local, setLocal] = useState<Room['preview']>();
@@ -48,7 +49,7 @@ export function LiveSummary({
   const key = notesKey(room);
   const empty = key === '[]';
   const fresh = preview && signature(preview.versions) === key;
-  const message = !empty && preview ? formatStudySummaryForWhatsApp(preview.message) : '';
+  const message = !empty && preview ? formatMeetingMessage(preview.message, meeting) : '';
   const update = useCallback(async () => {
     setBusy(true);
     fail('');
@@ -100,7 +101,7 @@ export function LiveSummary({
                     ? 'Novas anotações. Atualização automática em instantes…'
                     : 'A IA vai atualizar o resumo após uma pausa na escrita.'}
       </small>
-      {message && <StudyWhatsAppPreview message={message} />}
+      {message && <MeetingMessage message={message} />}
       {manual && message && (
         <textarea
           aria-label="Selecione e copie o resumo"
