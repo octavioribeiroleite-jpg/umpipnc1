@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   NotebookPen,
+  RotateCcw,
   Plus,
   Sparkles,
   Users,
@@ -46,6 +47,9 @@ function deviceId() {
   }
 }
 function Notes({
+  onStart,
+  busy,
+  offline,
   room,
   device,
   uid,
@@ -61,6 +65,9 @@ function Notes({
   mid: string;
   merge: (d: Room) => void;
   onPending: (p: boolean) => void;
+  onStart: () => void;
+  busy: boolean;
+  offline: boolean;
 }) {
   const key = uid + ':' + device;
   const remote = room.notes[key] || emptyNote;
@@ -69,7 +76,7 @@ function Notes({
   const [saving, save] = useState(false);
   const [error, fail] = useState('');
   const last = useRef(note);
-  const editable = room.phase === 'live';
+  const editable = room.phase === 'live' || room.phase === 'prepare';
   const update = (change: Partial<Note>) => {
     last.current = { ...last.current, finished: false, ...change };
     set(last.current);
@@ -116,6 +123,7 @@ function Notes({
     };
     const guard = (e: MouseEvent) => {
       if (
+        !(e.target as Element).closest('.mr-work') &&
         (e.target as Element).closest('a,nav button,header button') &&
         !confirm('Há anotações sem salvar. Sair mesmo assim?')
       ) {
@@ -139,18 +147,12 @@ function Notes({
             <NotebookPen />
             Minhas anotações
           </h2>
-          <p className="mr-hint">Visíveis para a diretoria. Cada navegador tem seu próprio bloco.</p>
-          <Input
-            aria-label="Seu nome"
-            placeholder="Seu nome (opcional)"
-            maxLength={80}
-            value={note.name}
-            onChange={(e) => update({ name: e.target.value })}
-          />
+
           <Textarea
             aria-label="Minhas anotações"
-            placeholder="Registre ideias, decisões, prazos e responsáveis…"
-            rows={9}
+            placeholder="Comece a escrever aqui… As anotações ficam visíveis para esta diretoria."
+            className="mr-sheet"
+            rows={10}
             maxLength={16000}
             value={note.body}
             onChange={(e) => update({ body: e.target.value })}
@@ -164,15 +166,32 @@ function Notes({
                 Tentar novamente
               </Button>
             ) : (
-              <Button
-                variant="outline"
-                disabled={!note.body.trim() || saving || dirty}
-                onClick={() => update({ finished: !note.finished })}
-              >
-                {note.finished ? 'Continuar escrevendo' : 'Concluir meu bloco'}
-              </Button>
+              room.phase === 'live' && (
+                <Button
+                  variant="outline"
+                  disabled={!note.body.trim() || saving || dirty}
+                  onClick={() => update({ finished: !note.finished })}
+                >
+                  {note.finished ? 'Continuar escrevendo' : 'Concluir meu bloco'}
+                </Button>
+              )
             )}
           </div>
+          {room.phase === 'prepare' && (
+            <Button className="w-full" disabled={busy || saving || dirty || offline} onClick={onStart}>
+              Iniciar reunião <ChevronRight />
+            </Button>
+          )}
+          <details>
+            <summary>{note.name || 'Identificar meu bloco (opcional)'}</summary>{' '}
+            <Input
+              aria-label="Seu nome"
+              placeholder="Seu nome (opcional)"
+              maxLength={80}
+              value={note.name}
+              onChange={(e) => update({ name: e.target.value })}
+            />
+          </details>
         </>
       )}
       {!editable && dirty && (
@@ -361,8 +380,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
     [device] = useState(deviceId);
   const [people, setPeople] = useState<Person[]>([]),
     [previous, setPrevious] = useState<Topic[]>([]);
-  const [opening, setOpening] = useState<Record<string, string>>({}),
-    [pending, setPending] = useState(false),
+  const [pending, setPending] = useState(false),
     [offline, setOffline] = useState(false);
   const mid = meeting.id,
     phase = room.phase;
@@ -403,7 +421,6 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
         .catch(() => setPrevious([]));
   }, [sid, mid]);
   useEffect(() => {
-    if (phase === 'done' && !room.attendance && !room.readers) return;
     let active = true;
     const sync = async () => {
       if (document.hidden) return;
@@ -443,7 +460,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
     }
   };
   const notes = Object.values(room.notes).filter((n) => n.body?.trim());
-  const start = () => run('start', { opening });
+  const start = () => run('start', { opening: {} });
   const present = Object.values(room.attendance || {}).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const readers = Object.values(room.readers || {}).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const [closing, setClosing] = useState(false);
@@ -535,7 +552,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
         )}
       </section>
       {offline && <p role="alert">Sem atualização. Verifique sua conexão antes de prosseguir.</p>}
-      {active && !browsing && (
+      {(active || prep) && !browsing && (
         <nav className="mr-switch" aria-label="Área da reunião">
           <button aria-pressed={!showAgenda} onClick={() => setShowAgenda(false)}>
             Anotações
@@ -548,42 +565,10 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
       <div
         className="mr-grid"
         data-view={view}
-        data-mobile={active && !browsing ? (showAgenda ? 'agenda' : 'notes') : undefined}
+        data-mobile={(active || prep) && !browsing ? (showAgenda ? 'agenda' : 'notes') : undefined}
       >
         <div className="space-y-3">
           {view === 'prepare' && !prep && <OpeningRecord room={room} />}
-          {prep && (
-            <section className="mr-panel">
-              <h2>
-                <BookOpen />
-                Abertura da reunião
-              </h2>
-              {Object.entries(openingFields).map(([k, v]) => (
-                <label key={k}>
-                  {v}
-                  {k === 'goal' ? (
-                    <Textarea
-                      rows={3}
-                      placeholder="Decisões, prioridades e alinhamentos…"
-                      maxLength={3000}
-                      value={opening[k] || ''}
-                      onChange={(e) => setOpening({ ...opening, [k]: e.target.value })}
-                    />
-                  ) : (
-                    <Input
-                      maxLength={500}
-                      value={opening[k] || ''}
-                      onChange={(e) => setOpening({ ...opening, [k]: e.target.value })}
-                    />
-                  )}
-                </label>
-              ))}
-              <p className="mr-hint">Quem conduz preenche a abertura. Os dados serão salvos ao iniciar.</p>
-              <Button className="w-full" disabled={busy} onClick={start}>
-                Iniciar reunião <ChevronRight />
-              </Button>
-            </section>
-          )}
           {(phase === 'review' || phase === 'done') && (
             <div hidden={view !== 'review' && view !== 'done'}>
               <Review
@@ -598,19 +583,20 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
               />
             </div>
           )}
-          {!prep && (
-            <div hidden={view !== 'live' && (active || !pending)}>
-              <Notes
-                room={room}
-                device={device}
-                uid={uid}
-                sid={sid}
-                mid={mid}
-                merge={merge}
-                onPending={setPending}
-              />
-            </div>
-          )}
+          <div hidden={!prep && view !== 'live' && (active || !pending)}>
+            <Notes
+              room={room}
+              device={device}
+              uid={uid}
+              sid={sid}
+              mid={mid}
+              merge={merge}
+              onPending={setPending}
+              onStart={start}
+              busy={busy}
+              offline={offline}
+            />
+          </div>
           {active && !browsing && (
             <section className="mr-panel">
               <h2>
@@ -650,25 +636,41 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
           )}
         </div>
         <div className="mr-side space-y-3">
-          {room.opening && view !== 'prepare' && (
-            <section className="mr-panel">
-              <details open={!!room.opening.goal}>
-                <summary>
-                  <BookOpen />
-                  Abertura
-                </summary>
-                {Object.entries(openingFields).map(([k, v]) =>
-                  room.opening?.[k] ? (
-                    <p className="mt-2" key={k}>
-                      <strong>{v}</strong>
-                      <br />
-                      {room.opening[k]}
-                    </p>
-                  ) : null,
-                )}
-              </details>
-            </section>
-          )}
+          {room.opening &&
+            Object.keys(openingFields).some((key) => room.opening?.[key]?.trim()) &&
+            view !== 'prepare' && (
+              <section className="mr-panel">
+                <details open={!!room.opening.goal}>
+                  <summary>
+                    <BookOpen />
+                    Abertura
+                  </summary>
+                  {Object.entries(openingFields).map(([k, v]) =>
+                    room.opening?.[k] ? (
+                      <p className="mt-2" key={k}>
+                        <strong>{v}</strong>
+                        <br />
+                        {room.opening[k]}
+                      </p>
+                    ) : null,
+                  )}
+                </details>
+              </section>
+            )}
+          {room.history?.map((record, index) => (
+            <details className="mr-panel" key={index}>
+              <summary>Ata anterior · versão {index + 1}</summary>
+              <p className="whitespace-pre-wrap">{record.minutes}</p>
+              {record.message && <p className="whitespace-pre-wrap">{record.message}</p>}
+              {[...record.tasks, ...record.events]
+                .filter((a) => a.approved)
+                .map((a, j) => (
+                  <p key={j}>
+                    ✓ {a.title} {a.date}
+                  </p>
+                ))}
+            </details>
+          ))}
           <Agenda room={room} readOnly={browsing} run={run} busy={busy} previous={previous} />
         </div>
       </div>
@@ -693,6 +695,7 @@ function Review({
   run: Run;
   busy: boolean;
 }) {
+  const [reopening, setReopening] = useState(false);
   const [approving, ask] = useState(false);
   const done = room.phase === 'done';
   const hasNotes = Object.values(room.notes).some((n) => n.body?.trim());
@@ -776,6 +779,43 @@ function Review({
       toast.error('Selecione e copie o texto manualmente.');
     }
   };
+  const reopen = (
+    <div className="mr-reopen">
+      {!reopening ? (
+        <Button
+          className="w-full"
+          disabled={locked || outdated}
+          onClick={() => {
+            ask(false);
+            setReopening(true);
+          }}
+        >
+          <RotateCcw />
+          Reabrir reunião
+        </Button>
+      ) : (
+        <>
+          <strong>Voltar a escrever?</strong>
+          <p>
+            {done
+              ? 'A ata aprovada ficará no histórico. As tarefas e os eventos já criados serão mantidos.'
+              : 'A minuta, a pauta e as anotações serão mantidas.'}
+          </p>
+          <div className="mr-row">
+            <Button variant="outline" disabled={locked} onClick={() => setReopening(false)}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={locked || outdated}
+              onClick={() => run('reopen', { revision: version, ...(dirty && !done ? { draft } : {}) })}
+            >
+              Confirmar reabertura
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
   if (done && showRevision)
     return (
       <section className="mr-panel">
@@ -815,6 +855,7 @@ function Review({
           <BookOpen />
           Ata aprovada
         </h2>
+        {reopen}
         <p className="whitespace-pre-wrap leading-relaxed">{draft.minutes}</p>
         <Button variant="outline" onClick={() => copy(draft.minutes)}>
           <Copy />
@@ -845,6 +886,13 @@ function Review({
         <Sparkles />
         Revisar antes de publicar
       </h2>
+      {reopen}
+      {room.resumed && room.draft && (
+        <p className="mr-hint">
+          Minuta anterior preservada. Revise o texto ou gere um novo relatório para incluir as novas
+          anotações.
+        </p>
+      )}
       {hasNotes ? (
         <Button disabled={locked || outdated} className="w-full" onClick={prepare}>
           {generating
@@ -854,9 +902,7 @@ function Review({
               : 'Organizar anotações com IA'}
         </Button>
       ) : (
-        <p className="mr-hint">
-          Sem anotações. Você pode finalizar com a abertura e a pauta ou escrever a ata.
-        </p>
+        <p className="mr-hint">Sem anotações. Você pode finalizar com a pauta ou escrever a ata.</p>
       )}
       <fieldset className="space-y-3 min-w-0" disabled={locked}>
         <label>
@@ -942,7 +988,10 @@ function Review({
       <Button
         disabled={locked || invalid || outdated || !draft.minutes.trim()}
         className="w-full"
-        onClick={() => ask(true)}
+        onClick={() => {
+          setReopening(false);
+          ask(true);
+        }}
       >
         Aprovar e finalizar
       </Button>
@@ -965,13 +1014,6 @@ function Review({
           </div>
         </div>
       )}
-      <Button
-        variant="ghost"
-        disabled={locked}
-        onClick={() => confirm('Retomar as anotações e descartar a minuta?') && run('resume')}
-      >
-        Retomar reunião
-      </Button>
     </section>
   );
 }

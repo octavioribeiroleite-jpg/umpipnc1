@@ -41,6 +41,8 @@ export type Room = {
   revision: number;
   notes: Record<string, Note>;
   draft?: Draft;
+  history?: Draft[];
+  resumed?: boolean;
 };
 export type Index = Record<
   string,

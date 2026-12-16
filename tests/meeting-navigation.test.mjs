@@ -104,6 +104,17 @@ for (const phase of ['review', 'done']) {
       visit(3);
       assert.match(visible(), /Ata aprovada/);
     }
+    const click = (name) =>
+      act(() =>
+        tree.root
+          .findAllByType('button')
+          .find((button) => button.children.includes(name))
+          .props.onClick(),
+      );
+    click('Reabrir reunião');
+    assert.match(visible(), /Confirmar reabertura/);
+    click('Cancelar');
+    assert.doesNotMatch(visible(), /Confirmar reabertura/);
     assert.deepEqual(calls, []);
   });
 }

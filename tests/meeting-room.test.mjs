@@ -21,6 +21,7 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
   await db.exec(readFileSync('supabase/migrations/20261216122636_meeting_rooms.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261216123755_room_calendar_scope.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261216124514_room_attendance.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261216231402_meeting_writing.sql', 'utf8'));
   await db.exec(
     'alter table events enable row level security; create policy calendar on events for select using(true);grant select on events to authenticated,anon;set role authenticated',
   );
@@ -50,6 +51,11 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
     assert.deepEqual(await call('enter'), first);
     let d = await call('add', { title: 'Pauta' });
     await call('topic', { id: d.topics[0].id, state: 'later' });
+    if (n) {
+      d = await call('note', { device: a, body: 'Antes de iniciar', version: 0 });
+      assert.equal(d.phase, 'prepare');
+      assert.equal((await call('read')).notes[a + ':' + a].body, 'Antes de iniciar');
+    }
     d = await call('start', { people: [a], opening: { goal: 'Teste' } });
     assert.equal(d.opening.present, 'Ana');
     await db.exec("set test.actor='33333333-3333-4333-8333-333333333333'");
@@ -58,7 +64,7 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
     assert.equal((await call('list'))[mid].attendanceCount, 2);
     await db.exec(`set test.actor='${a}'`);
     for (let device of [a, b].slice(0, n)) {
-      d = await call('note', { device, body: 'Texto', version: 0 });
+      d = await call('note', { device, body: 'Texto', version: device === a ? 1 : 0 });
       await assert.rejects(call('note', { device, body: 'Outro', version: 0 }));
     }
     assert.equal(Object.keys(d.notes).length, n);
@@ -77,6 +83,11 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
       events: [{ title: 'Festa', date: '2026-12-21', approved: true }],
     };
     d = await call('draft', { revision: d.revision, draft });
+    await assert.rejects(call('reopen', { revision: -1 }));
+    d = await call('reopen', { revision: d.revision, draft: { ...draft, minutes: 'Edição pendente' } });
+    assert.equal(d.draft.minutes, 'Edição pendente');
+    assert.equal(d.phase, 'live');
+    d = await call('review', { revision: d.revision });
     const args = { revision: d.revision, draft };
     assert.equal((await call('approve', args)).phase, 'done');
     await assert.rejects(call('approve', args));
@@ -84,6 +95,17 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
     assert.equal(after.draft.minutes, 'Ata');
     assert.deepEqual(after.readers, { [a]: 'Ana' });
     assert.deepEqual(after.attendance, d.attendance);
+    await db.exec(`set test.sid='${b}'`);
+    await assert.rejects(call('reopen', { revision: after.revision }, b));
+    await db.exec(`set test.sid='${a}'`);
+    const reopened = await call('reopen', { revision: after.revision });
+    assert.deepEqual(reopened.history, [draft]);
+    assert.deepEqual(reopened.notes, after.notes);
+    assert.deepEqual(reopened.topics, after.topics);
+    assert.deepEqual(reopened.draft.tasks, []);
+    assert.deepEqual(reopened.draft.events, []);
+    d = await call('review', { revision: reopened.revision });
+    assert.equal((await call('approve', { draft: d.draft, revision: d.revision })).phase, 'done');
   }
   await db.exec('reset role');
   for (const t of ['tasks', 'events']) assert.equal((await db.query('select * from ' + t)).rows.length, 2);

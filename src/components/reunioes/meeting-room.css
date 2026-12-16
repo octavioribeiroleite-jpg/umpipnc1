@@ -201,7 +201,7 @@
   }
 }
 @container meetings (max-width: 44.99rem) {
-  .mr-grid[data-view='prepare']:has(.mr-panel label) .mr-side {
+  .mr-grid[data-mobile='agenda'] .mr-side {
     grid-row: 1;
   }
   .mr-steps svg {
@@ -247,4 +247,27 @@
 }
 .mr-attendance svg {
   color: hsl(var(--primary));
+}
+.mr-panel textarea.mr-sheet {
+  min-height: clamp(14rem, 38dvh, 32rem);
+  padding: 1rem;
+  line-height: 1.75;
+  border-color: hsl(var(--border));
+  background: var(--meeting-sheet);
+}
+.mr-reopen {
+  display: grid;
+  gap: 0.65rem;
+}
+.mr-reopen button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.mr-reopen button:only-child {
+  background: var(--meeting-forest);
+  color: var(--meeting-ink);
+}
+.mr-reopen button:only-child:hover {
+  background: var(--meeting-forest-edge);
 }
