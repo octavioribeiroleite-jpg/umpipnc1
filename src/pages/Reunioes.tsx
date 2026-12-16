@@ -174,7 +174,7 @@ function MeetingList() {
                     moderatorName={meeting.moderatorName}
                     status={meeting.status}
                     hasMinutes={!!meeting.final_minutes}
-                    participantsCount={meeting.participantsCount}
+                    participantsCount={rooms[meeting.id]?.attendanceCount ?? meeting.participantsCount}
                     progress={{
                       pautaComplete: meeting.agendaItemsCount > 0,
                       totalContributions: meeting.totalContributions,

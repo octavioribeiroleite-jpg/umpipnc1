@@ -33,6 +33,8 @@ export type Draft = {
 export type Room = {
   phase: keyof typeof labels;
   topics: Topic[];
+  attendance?: Record<string, string>;
+  readers?: Record<string, string>;
   opening?: Record<string, string>;
   started?: string;
   ended?: string;
@@ -42,14 +44,9 @@ export type Room = {
 };
 export type Index = Record<
   string,
-  Pick<Room, 'phase' | 'topics'> & { count: number }
+  Pick<Room, 'phase' | 'topics'> & { count: number; attendanceCount: number }
 >;
-export async function command<T = Room>(
-  sid: string,
-  mid: string | null,
-  op: string,
-  payload: object = {},
-) {
+export async function command<T = Room>(sid: string, mid: string | null, op: string, payload: object = {}) {
   const { data, error } = await supabase.rpc('meeting_room', {
     mid,
     sid,

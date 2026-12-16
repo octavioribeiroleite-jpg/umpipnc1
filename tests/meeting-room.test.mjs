@@ -7,19 +7,20 @@ test('Salas isoladas, sem notas ou com dois aparelhos, validam revisão e aprova
   const a = '11111111-1111-4111-8111-111111111111',
     b = '22222222-2222-4222-8222-222222222222';
   await db.exec(`create schema ipnc_private;create schema auth;create role anon; create role authenticated;
-create function auth.uid() returns uuid language sql as $$select '${a}'::uuid$$;
-create function auth.jwt() returns jsonb language sql as $$select '{}'::jsonb$$;
+create function auth.uid() returns uuid language sql as $$select current_setting('test.actor')::uuid$$;
+create function auth.jwt() returns jsonb language sql as $$select current_setting('test.claims')::jsonb$$;
 create function ipnc_private.can_manage_society(uuid) returns boolean language sql as $$select $1=current_setting('test.sid')::uuid$$;
 create function ipnc_private.portal_valid(text) returns boolean language sql as $$select true$$;
 create table societies(id uuid primary key);insert into societies values ('${a}'),('${b}');
-create table profiles(user_id uuid,society_id uuid,active boolean);insert into profiles values('${a}','${a}',true),('${b}','${b}',true);
+create table profiles(user_id uuid,society_id uuid,active boolean,full_name text);insert into profiles values('${a}','${a}',true,'Ana'),('${b}','${b}',true,'Bia'),('33333333-3333-4333-8333-333333333333','${a}',true,'Carlos');
 create table meetings(id uuid primary key default gen_random_uuid(),title text,date timestamptz,moderator_id uuid,society_id uuid,status text default 'aberta',final_minutes text,whatsapp_message text);
 create table meeting_participants(meeting_id uuid,user_id uuid);
 create table tasks(title text,society_id uuid,meeting_id uuid,created_by uuid,assignee_id uuid,due_date date,status text,priority text);
 create table events(title text,society_id uuid,reuniao_id uuid,created_by uuid,start_date timestamptz,all_day boolean,status text,origem text);
-grant usage on schema ipnc_private to authenticated;set test.sid='${a}';`);
+grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set test.claims='{}';set test.sid='${a}';`);
   await db.exec(readFileSync('supabase/migrations/20261216122636_meeting_rooms.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261216123755_room_calendar_scope.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261216124514_room_attendance.sql', 'utf8'));
   await db.exec(
     'alter table events enable row level security; create policy calendar on events for select using(true);grant select on events to authenticated,anon;set role authenticated',
   );
@@ -31,19 +32,31 @@ grant usage on schema ipnc_private to authenticated;set test.sid='${a}';`);
       await call('create', {
         title: 'Teste',
         date: '2026-12-16T22:00:00Z',
-        people: [a],
       })
     ).id;
     await db.exec(`set test.sid='${b}'`);
+    await assert.rejects(call('enter'));
     await assert.rejects(call('read'));
     await assert.rejects(call('read', {}, b));
     await assert.rejects(call('add', { title: 'Não' }, b));
     assert.deepEqual(await call('list', {}, b), {});
     await db.exec(`set test.sid='${a}'`);
     await assert.rejects(call('people', { people: [b] }));
+    await db.exec(`set test.claims='{"app_metadata":{"ipnc_portal":{"namespace":"diretoria"}}}'`);
+    assert.equal((await call('enter')).attendance, undefined);
+    await db.exec("set test.claims='{}'");
+    const first = await call('enter', { user_id: b });
+    assert.deepEqual(first.attendance, { [a]: 'Ana' });
+    assert.deepEqual(await call('enter'), first);
     let d = await call('add', { title: 'Pauta' });
     await call('topic', { id: d.topics[0].id, state: 'later' });
     d = await call('start', { people: [a], opening: { goal: 'Teste' } });
+    assert.equal(d.opening.present, 'Ana');
+    await db.exec("set test.actor='33333333-3333-4333-8333-333333333333'");
+    d = await call('enter');
+    assert.equal(d.opening.present, 'Ana, Carlos');
+    assert.equal((await call('list'))[mid].attendanceCount, 2);
+    await db.exec(`set test.actor='${a}'`);
     for (let device of [a, b].slice(0, n)) {
       d = await call('note', { device, body: 'Texto', version: 0 });
       await assert.rejects(call('note', { device, body: 'Outro', version: 0 }));
@@ -67,6 +80,10 @@ grant usage on schema ipnc_private to authenticated;set test.sid='${a}';`);
     const args = { revision: d.revision, draft };
     assert.equal((await call('approve', args)).phase, 'done');
     await assert.rejects(call('approve', args));
+    const after = await call('enter');
+    assert.equal(after.draft.minutes, 'Ata');
+    assert.deepEqual(after.readers, { [a]: 'Ana' });
+    assert.deepEqual(after.attendance, d.attendance);
   }
   await db.exec('reset role');
   for (const t of ['tasks', 'events']) assert.equal((await db.query('select * from ' + t)).rows.length, 2);

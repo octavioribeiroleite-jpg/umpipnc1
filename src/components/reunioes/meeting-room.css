@@ -168,10 +168,7 @@
   .mr-side {
     grid-row: 1;
   }
-  .mr-work:has(
-      .mr-steps li:nth-child(3)[data-step='now'],
-      .mr-steps li:last-child[data-step='now']
-    )
+  .mr-work:has(.mr-steps li:nth-child(3)[data-step='now'], .mr-steps li:last-child[data-step='now'])
     .mr-side {
     grid-row: auto;
   }
@@ -207,4 +204,15 @@
   .mr-grid[data-mobile='notes'] > .mr-side {
     display: none;
   }
+}
+.mr-attendance {
+  margin: 0 0 0.85rem;
+  padding: 0.7rem 0.95rem;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.85rem;
+  font-size: 0.875rem;
+}
+.mr-attendance svg {
+  color: hsl(var(--primary));
 }

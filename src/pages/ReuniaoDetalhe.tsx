@@ -104,7 +104,7 @@ function MeetingWorkspace({ id }: { id?: string }) {
         .from('meetings').select('*').eq('id', id).single();
       if (meetingError) throw meetingError;
       if (effectiveSocietyId && meetingData.society_id!==effectiveSocietyId) throw Error();
-      if (meetingData.society_id && isManagement) setRoom(await command<Room|null>(meetingData.society_id,id,'read'));
+      if (meetingData.society_id && isManagement) setRoom(await command<Room|null>(meetingData.society_id,id,'enter'));
       setMeeting({ ...meetingData, status: meetingData.status as 'aberta' | 'fechada' });
       setIsModerator(meetingData.moderator_id === userId);
       const [{ data: agendaData, error: agendaError }, { count }] = await Promise.all([

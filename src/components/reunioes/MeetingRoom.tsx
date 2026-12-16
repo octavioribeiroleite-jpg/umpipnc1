@@ -304,44 +304,37 @@ const openingFields = {
   chair: 'Quem conduz',
   prayer: 'Devocional, leitura e oração',
   pending: 'Pendências anteriores',
-  guests: 'Outros presentes',
 };
 export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
   const [room, setRoom] = useState(initial),
     [busy, setBusy] = useState(false),
     [device] = useState(deviceId);
   const [people, setPeople] = useState<Person[]>([]),
-    [present, setPresent] = useState<string[]>([]),
     [previous, setPrevious] = useState<Topic[]>([]);
   const [opening, setOpening] = useState<Record<string, string>>({}),
     [pending, setPending] = useState(false),
     [offline, setOffline] = useState(false);
-  const [ready, setReady] = useState(false),
-    [failed, setFailed] = useState(false);
   const mid = meeting.id,
     phase = room.phase;
-  const merge = (data: Room) => setRoom((prev) => (data.revision > prev.revision ? data : prev));
-  const loadPeople = async () => {
-    setFailed(false);
-    const [a, b] = await Promise.all([
-      supabase
-        .from('profiles')
-        .select('full_name,user_id')
-        .eq('active', true)
-        .eq('society_id', sid)
-        .order('full_name'),
-      supabase.from('meeting_participants').select('user_id').eq('meeting_id', mid),
-    ]);
-    if (a.error || b.error) {
-      setFailed(true);
-      return;
-    }
-    setPeople(a.data);
-    setPresent(b.data.map((p) => p.user_id));
-    setReady(true);
-  };
+  const merge = (data: Room) =>
+    setRoom((prev) =>
+      data.revision > prev.revision ||
+      (data.revision === prev.revision &&
+        Object.keys(data.readers || {}).length > Object.keys(prev.readers || {}).length)
+        ? data
+        : prev,
+    );
   useEffect(() => {
-    void loadPeople();
+    if (phase !== 'review') return;
+    void supabase
+      .from('profiles')
+      .select('full_name,user_id')
+      .eq('active', true)
+      .eq('society_id', sid)
+      .order('full_name')
+      .then(({ data }) => setPeople(data || []));
+  }, [phase, sid]);
+  useEffect(() => {
     if (phase === 'prepare')
       void Promise.all([
         command<Index>(sid, null, 'list'),
@@ -360,7 +353,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
         .catch(() => setPrevious([]));
   }, [sid, mid]);
   useEffect(() => {
-    if (phase === 'done') return;
+    if (phase === 'done' && !room.attendance && !room.readers) return;
     let active = true;
     const sync = async () => {
       if (document.hidden) return;
@@ -374,7 +367,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
         if (active) setOffline(true);
       }
     };
-    const timer = setInterval(sync, 5000);
+    const timer = setInterval(sync, phase === 'done' ? 30000 : 5000);
     window.addEventListener('focus', sync);
     return () => {
       active = false;
@@ -400,11 +393,9 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
     }
   };
   const notes = Object.values(room.notes).filter((n) => n.body?.trim());
-  const start = async () => {
-    if (!present.length) return;
-    const names = people.filter((p) => present.includes(p.user_id)).map((p) => p.full_name);
-    await run('start', { people: present, opening: { ...opening, present: names.join(', ') } });
-  };
+  const start = () => run('start', { opening });
+  const present = Object.values(room.attendance || {}).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const readers = Object.values(room.readers || {}).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const [closing, setClosing] = useState(false);
   const [showAgenda, setShowAgenda] = useState(false);
   useEffect(() => {
@@ -454,6 +445,26 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
           );
         })}
       </ol>
+      <section className="mr-attendance" aria-live="polite">
+        <div className="flex flex-wrap items-center gap-2">
+          <Users aria-hidden />
+          <strong>Presenças · {present.length}</strong>
+          {present.map((name, i) => (
+            <span key={i} className="mr-tag">
+              {name}
+            </span>
+          ))}
+        </div>
+        {(prep || active) && !room.attendance?.[uid] && (
+          <p className="mr-hint mt-1">
+            Use sua conta individual da diretoria para aparecer aqui. O PIN compartilhado não identifica
+            pessoas.
+          </p>
+        )}
+        {readers.length > 0 && (
+          <p className="mr-hint mt-1">Leituras após o encerramento · {readers.join(', ')}</p>
+        )}
+      </section>
       {offline && <p role="alert">Sem atualização. Verifique sua conexão antes de prosseguir.</p>}
       {active && (
         <nav className="mr-switch" aria-label="Área da reunião">
@@ -493,29 +504,8 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
                   )}
                 </label>
               ))}
-              <details>
-                <summary>
-                  <Users />
-                  Confirmar presença · {present.length}
-                </summary>
-                {people.map((p) => (
-                  <label className="mr-choice" key={p.user_id}>
-                    <input
-                      type="checkbox"
-                      checked={present.includes(p.user_id)}
-                      onChange={(e) =>
-                        setPresent(
-                          e.target.checked ? [...present, p.user_id] : present.filter((x) => x !== p.user_id),
-                        )
-                      }
-                    />
-                    {p.full_name}
-                  </label>
-                ))}
-              </details>
-              {failed && <Button onClick={loadPeople}>Recarregar participantes</Button>}
               <p className="mr-hint">Quem conduz preenche a abertura. Os dados serão salvos ao iniciar.</p>
-              <Button className="w-full" disabled={!ready || busy || !present.length} onClick={start}>
+              <Button className="w-full" disabled={busy} onClick={start}>
                 Iniciar reunião <ChevronRight />
               </Button>
             </section>
@@ -580,7 +570,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
                   <BookOpen />
                   Abertura
                 </summary>
-                {Object.entries({ ...openingFields, present: 'Presentes' }).map(([k, v]) =>
+                {Object.entries(openingFields).map(([k, v]) =>
                   room.opening?.[k] ? (
                     <p className="mt-2" key={k}>
                       <strong>{v}</strong>
