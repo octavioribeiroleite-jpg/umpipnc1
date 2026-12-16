@@ -1,3 +1,4 @@
+import { command, type Index } from '@/components/reunioes/room';
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -24,7 +25,8 @@ interface MeetingWithDetails extends Meeting {
 }
 
 export function useMeetings() {
-  const { user, effectiveSocietyId: societyId } = useAuth();
+  const { user, effectiveSocietyId: societyId, isManagement } = useAuth();
+  const [rooms,setRooms]=useState<Index>({});
   const [meetings, setMeetings] = useState<MeetingWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +37,7 @@ export function useMeetings() {
     
     setLoading(true);
     try {
+      const index = societyId && isManagement ? await command<Index>(societyId,null,'list') : {};
       // Fetch meetings
       let meetingsQuery = supabase
         .from('meetings')
@@ -101,6 +104,7 @@ export function useMeetings() {
         };
       });
 
+      setRooms(index);
       setMeetings(meetingsWithDetails);
       setError(null);
     } catch (err) {
@@ -113,7 +117,7 @@ export function useMeetings() {
 
   useEffect(() => {
     fetchMeetings();
-  }, [user, societyId]);
+  }, [user, societyId, isManagement]);
 
   const deleteMeeting = async (meetingId: string) => {
     try {
@@ -139,5 +143,5 @@ export function useMeetings() {
     }
   };
 
-  return { meetings, loading, error, refetch: fetchMeetings, deleteMeeting };
+  return { rooms, meetings, loading, error, refetch: fetchMeetings, deleteMeeting };
 }

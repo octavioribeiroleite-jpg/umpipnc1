@@ -787,6 +787,7 @@ export type Database = {
           id: string
           location: string | null
           origem: Database["public"]["Enums"]["event_origin"]
+          room_society_id: string | null
           reuniao_id: string | null
           society_id: string | null
           start_date: string
@@ -804,6 +805,7 @@ export type Database = {
           id?: string
           location?: string | null
           origem?: Database["public"]["Enums"]["event_origin"]
+          room_society_id?: string | null
           reuniao_id?: string | null
           society_id?: string | null
           start_date: string
@@ -821,6 +823,7 @@ export type Database = {
           id?: string
           location?: string | null
           origem?: Database["public"]["Enums"]["event_origin"]
+          room_society_id?: string | null
           reuniao_id?: string | null
           society_id?: string | null
           start_date?: string
@@ -2280,6 +2283,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      meeting_room: {
+        Args: { sid: string; mid: string | null; op: string; payload: Json }
+        Returns: Json
+      }
       election_start_nominated_round: { Args: { p_election_id: string; p_expected_round: number }; Returns: Json }
       election_room_report: { Args: { p_room_token: string }; Returns: Json }
       election_public_count: { Args: { p_election_id: string }; Returns: Json }

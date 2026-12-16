@@ -1,3 +1,5 @@
+import { MeetingRoom } from '@/components/reunioes/MeetingRoom';
+import { command,type Room } from '@/components/reunioes/room';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -23,6 +25,7 @@ import { EditMeetingDialog } from '@/components/reunioes/EditMeetingDialog';
 import '@/components/reunioes/reunioes.css';
 
 interface Meeting {
+  society_id:string|null;
   id: string;
   title: string;
   date: string;
@@ -60,8 +63,9 @@ const meetingDate = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 's
 const meetingTime = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
 export default function ReuniaoDetalhe() {
+  const { effectiveSocietyId,user }=useAuth();
   const { id } = useParams<{ id: string }>();
-  return <MeetingWorkspace key={id} id={id} />;
+  return <MeetingWorkspace key={[id,effectiveSocietyId,user?.id].join(':')} id={id} />;
 }
 
 function MeetingWorkspace({ id }: { id?: string }) {
@@ -71,6 +75,8 @@ function MeetingWorkspace({ id }: { id?: string }) {
   const { toast } = useToast();
   const { user, isManagement, loading: authLoading } = useAuth();
 
+  const [room,setRoom]=useState<Room|null>(null);
+  const {effectiveSocietyId}=useAuth();
   const [meeting, setMeeting] = useState<Meeting | null>(null);
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>([]);
   const [participantsCount, setParticipantsCount] = useState<number | null>(null);
@@ -97,6 +103,8 @@ function MeetingWorkspace({ id }: { id?: string }) {
       const { data: meetingData, error: meetingError } = await supabase
         .from('meetings').select('*').eq('id', id).single();
       if (meetingError) throw meetingError;
+      if (effectiveSocietyId && meetingData.society_id!==effectiveSocietyId) throw Error();
+      if (meetingData.society_id && isManagement) setRoom(await command<Room|null>(meetingData.society_id,id,'read'));
       setMeeting({ ...meetingData, status: meetingData.status as 'aberta' | 'fechada' });
       setIsModerator(meetingData.moderator_id === userId);
       const [{ data: agendaData, error: agendaError }, { count }] = await Promise.all([
@@ -112,7 +120,7 @@ function MeetingWorkspace({ id }: { id?: string }) {
     } finally {
       setLoading(false);
     }
-  }, [id, userId, navigate, toast]);
+  }, [id, userId, navigate, toast, effectiveSocietyId, isManagement]);
 
   useEffect(() => {
     if (!authLoading) void fetchMeeting();
@@ -252,6 +260,7 @@ function MeetingWorkspace({ id }: { id?: string }) {
     );
   }
 
+  if(room && meeting.society_id && userId) return <AppLayout header={meetingHeader}><MeetingRoom initial={room} meeting={meeting} sid={meeting.society_id} uid={userId} onEdit={()=>setEditDialogOpen(true)}/><EditMeetingDialog open={editDialogOpen} onOpenChange={setEditDialogOpen} meeting={meeting} onUpdate={handleUpdateMeeting}/></AppLayout>
   const isClosed = meeting.status === 'fechada';
   const isProcessed = meeting.contributions_revealed && meeting.ai_organized;
   const hasContent = !!meeting.final_minutes;

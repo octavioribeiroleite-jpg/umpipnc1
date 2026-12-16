@@ -1,0 +1,61 @@
+import { supabase } from '@/integrations/supabase/client';
+import type { Json } from '@/integrations/supabase/types';
+export const labels = {
+  prepare: 'Em preparação',
+  live: 'Em andamento',
+  review: 'Em revisão',
+  done: 'Finalizada',
+};
+export type Topic = {
+  id: string;
+  title: string;
+  detail: string;
+  state: 'open' | 'discussed' | 'later';
+};
+export type Note = {
+  body: string;
+  name: string;
+  version: number;
+  finished: boolean;
+};
+export type Action = {
+  title: string;
+  date: string;
+  assignee?: string;
+  approved: boolean;
+};
+export type Draft = {
+  minutes: string;
+  message: string;
+  tasks: Action[];
+  events: Action[];
+};
+export type Room = {
+  phase: keyof typeof labels;
+  topics: Topic[];
+  opening?: Record<string, string>;
+  started?: string;
+  ended?: string;
+  revision: number;
+  notes: Record<string, Note>;
+  draft?: Draft;
+};
+export type Index = Record<
+  string,
+  Pick<Room, 'phase' | 'topics'> & { count: number }
+>;
+export async function command<T = Room>(
+  sid: string,
+  mid: string | null,
+  op: string,
+  payload: object = {},
+) {
+  const { data, error } = await supabase.rpc('meeting_room', {
+    mid,
+    sid,
+    op,
+    payload: payload as Json,
+  });
+  if (error) throw Error(error.message);
+  return data as unknown as T;
+}

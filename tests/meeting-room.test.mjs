@@ -1,0 +1,80 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+test('Salas isoladas, sem notas ou com dois aparelhos, validam revisão e aprovação única', async () => {
+  const db = new PGlite();
+  const a = '11111111-1111-4111-8111-111111111111',
+    b = '22222222-2222-4222-8222-222222222222';
+  await db.exec(`create schema ipnc_private;create schema auth;create role anon; create role authenticated;
+create function auth.uid() returns uuid language sql as $$select '${a}'::uuid$$;
+create function auth.jwt() returns jsonb language sql as $$select '{}'::jsonb$$;
+create function ipnc_private.can_manage_society(uuid) returns boolean language sql as $$select $1=current_setting('test.sid')::uuid$$;
+create function ipnc_private.portal_valid(text) returns boolean language sql as $$select true$$;
+create table societies(id uuid primary key);insert into societies values ('${a}'),('${b}');
+create table profiles(user_id uuid,society_id uuid,active boolean);insert into profiles values('${a}','${a}',true),('${b}','${b}',true);
+create table meetings(id uuid primary key default gen_random_uuid(),title text,date timestamptz,moderator_id uuid,society_id uuid,status text default 'aberta',final_minutes text,whatsapp_message text);
+create table meeting_participants(meeting_id uuid,user_id uuid);
+create table tasks(title text,society_id uuid,meeting_id uuid,created_by uuid,assignee_id uuid,due_date date,status text,priority text);
+create table events(title text,society_id uuid,reuniao_id uuid,created_by uuid,start_date timestamptz,all_day boolean,status text,origem text);
+grant usage on schema ipnc_private to authenticated;set test.sid='${a}';`);
+  await db.exec(readFileSync('supabase/migrations/20261216122636_meeting_rooms.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261216123755_room_calendar_scope.sql', 'utf8'));
+  await db.exec(
+    'alter table events enable row level security; create policy calendar on events for select using(true);grant select on events to authenticated,anon;set role authenticated',
+  );
+  let mid = null;
+  const call = async (op, p = {}, sid = a) =>
+    (await db.query('select meeting_room($1,$2,$3,$4) r', [mid, sid, op, p])).rows[0].r;
+  for (let n of [0, 2]) {
+    mid = (
+      await call('create', {
+        title: 'Teste',
+        date: '2026-12-16T22:00:00Z',
+        people: [a],
+      })
+    ).id;
+    await db.exec(`set test.sid='${b}'`);
+    await assert.rejects(call('read'));
+    await assert.rejects(call('read', {}, b));
+    await assert.rejects(call('add', { title: 'Não' }, b));
+    assert.deepEqual(await call('list', {}, b), {});
+    await db.exec(`set test.sid='${a}'`);
+    await assert.rejects(call('people', { people: [b] }));
+    let d = await call('add', { title: 'Pauta' });
+    await call('topic', { id: d.topics[0].id, state: 'later' });
+    d = await call('start', { people: [a], opening: { goal: 'Teste' } });
+    for (let device of [a, b].slice(0, n)) {
+      d = await call('note', { device, body: 'Texto', version: 0 });
+      await assert.rejects(call('note', { device, body: 'Outro', version: 0 }));
+    }
+    assert.equal(Object.keys(d.notes).length, n);
+    await assert.rejects(call('review', { revision: -1 }));
+    d = await call('review', { revision: d.revision });
+    await assert.rejects(call('note', { device: a, body: 'Alterar', version: 1 }));
+    await call('ai');
+    await assert.rejects(call('ai'));
+    const draft = {
+      minutes: 'Ata',
+      message: '',
+      tasks: [
+        { title: 'Fazer', approved: true },
+        { title: 'Não', approved: false },
+      ],
+      events: [{ title: 'Festa', date: '2026-12-21', approved: true }],
+    };
+    d = await call('draft', { revision: d.revision, draft });
+    const args = { revision: d.revision, draft };
+    assert.equal((await call('approve', args)).phase, 'done');
+    await assert.rejects(call('approve', args));
+  }
+  await db.exec('reset role');
+  for (const t of ['tasks', 'events']) assert.equal((await db.query('select * from ' + t)).rows.length, 2);
+  await db.exec('set role anon');
+  assert.equal((await db.query('select * from events')).rows.length, 0);
+  await db.exec(`set role authenticated; set test.sid='${b}'`);
+  assert.equal((await db.query('select * from events')).rows.length, 0);
+  await db.exec(`set test.sid='${a}'`);
+  assert.equal((await db.query('select * from events')).rows.length, 2);
+  await db.close();
+});

@@ -23,7 +23,7 @@ export function ReuniaoFilters({ status, month, search, months, onStatusChange, 
   return (
     <div className="space-y-1">
       <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <Input type="search" aria-label="Buscar reuniões por título" placeholder="Buscar reunião" value={search}
+        <Input type="search" aria-label="Buscar título, assunto ou ata" placeholder="Buscar título, assunto ou ata" value={search}
           onChange={event => onSearchChange(event.target.value)} className="min-h-12 rounded-lg bg-card px-2.5" />
         <Select onValueChange={onMonthChange} value={month}>
           <SelectTrigger aria-label="Filtrar por mês" className="min-h-12 gap-1 rounded-lg bg-card px-2.5 text-xs [&>svg]:hidden">
