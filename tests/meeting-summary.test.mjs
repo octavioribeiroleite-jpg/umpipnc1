@@ -4,14 +4,18 @@ import { readFileSync } from 'node:fs';
 import { transform } from 'esbuild';
 const code = (
   await transform(
-    readFileSync('supabase/functions/meeting-summary/index.ts', 'utf8').replace(
-      /^import .*meeting-guidance.*$/m,
-      () => readFileSync('supabase/functions/_shared/meeting-guidance.ts', 'utf8').replace(/^export /gm, ''),
-    ),
+    readFileSync('supabase/functions/meeting-summary/index.ts', 'utf8')
+      .replace(/^import .*meeting-model.*$/m, () =>
+        readFileSync('supabase/functions/_shared/meeting-model.ts', 'utf8').replace(/^export /gm, ''),
+      )
+      .replace(/^import .*meeting-guidance.*$/m, () =>
+        readFileSync('supabase/functions/_shared/meeting-guidance.ts', 'utf8').replace(/^export /gm, ''),
+      ),
     { loader: 'ts', format: 'esm' },
   )
 ).code.replace(/^import .*;$/gm, '');
-function fixture(source) {
+function fixture(source, failure = 0) {
+  const urls = [];
   let handler, request;
   const calls = [];
   const db = {
@@ -23,13 +27,16 @@ function fixture(source) {
   new Function('Deno', 'createClient', 'fetch', code)(
     { serve: (f) => (handler = f), env: { get: () => 'fixture' } },
     () => db,
-    async (_, opts) => {
+    async (url, opts) => {
+      urls.push(url);
+      if (failure && urls.length === 1) return new Response(null, { status: failure });
       request = JSON.parse(opts.body);
       return Response.json({ choices: [{ message: { content: 'Resumo de teste' } }] });
     },
   );
   return {
     calls,
+    urls,
     request: () => request,
     invoke: (auth = true) =>
       handler(
@@ -48,7 +55,15 @@ test('Prévia envia só anotações salvas e não cria ata, evento ou tarefa', a
   assert.deepEqual(JSON.parse(f.request().messages[1].content).entries, ['Primeiro', 'Segundo']);
   assert.deepEqual(f.calls, [
     ['meeting_preview', { mid: 'm', sid: 's' }],
-    ['meeting_preview', { mid: 'm', sid: 's', source_revision: 5, answer: 'Resumo de teste' }],
+    [
+      'meeting_preview',
+      {
+        mid: 'm',
+        sid: 's',
+        source_revision: 5,
+        answer: JSON.stringify({ provider: 'OpenAI', message: 'Resumo de teste' }),
+      },
+    ],
   ]);
 });
 test('Sem acesso ou sem mudanças não há chamada ao modelo', async () => {
@@ -126,4 +141,25 @@ test('Cada orientação no mesmo bloco conserva o trecho a que se refere', async
   );
   assert.match(system.content, /seção própria/);
   assert.match(system.content, /apenas como adiado/);
+});
+test('Prévia usa OpenAI e separa ajustes dos fatos, inclusive pedidos livres', async () => {
+  const f = fixture({
+    entries: ['Encontro em maio.\nIA: Prefiro um título próprio para esse encontro.\nChat, mantenha o mês.'],
+    revision: 9,
+  });
+  await f.invoke();
+  assert.deepEqual(f.urls, ['https://api.openai.com/v1/chat/completions']);
+  assert.equal(f.request().store, false);
+  const [, record, requests] = f.request().messages;
+  assert.deepEqual(JSON.parse(record.content).entries, ['Encontro em maio.']);
+  assert.match(requests.content, /título próprio/);
+  assert.match(requests.content, /mantenha o mês/);
+});
+test('Sem cota da OpenAI, preserva instruções e identifica o Gemini', async () => {
+  const f = fixture({ entries: ['Tema (destaque o tema)'], revision: 9 }, 429);
+  await f.invoke();
+  assert.equal(f.urls.length, 2);
+  assert.match(f.urls[1], /generativelanguage.googleapis.com/);
+  assert.match(f.request().messages[2].content, /destaque o tema/);
+  assert.equal(JSON.parse(f.calls[1][1].answer).provider, 'Gemini');
 });

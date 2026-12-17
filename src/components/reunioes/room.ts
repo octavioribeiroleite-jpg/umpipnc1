@@ -40,7 +40,13 @@ export type Room = {
   ended?: string;
   revision: number;
   notes: Record<string, Note>;
-  preview?: { format?: number; message: string; revision: number; versions: Record<string, number> };
+  preview?: {
+    provider?: 'OpenAI' | 'Gemini';
+    format?: number;
+    message: string;
+    revision: number;
+    versions: Record<string, number>;
+  };
   draft?: Draft;
   history?: Draft[];
   resumed?: boolean;

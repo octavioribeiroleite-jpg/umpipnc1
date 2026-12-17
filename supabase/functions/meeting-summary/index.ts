@@ -1,3 +1,4 @@
+import { meetingModel } from '../_shared/meeting-model.ts';
 import { meetingGuidance, meetingCalendar, directionPrompt } from '../_shared/meeting-guidance.ts';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.89.0';
 const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info'};
@@ -18,20 +19,8 @@ Deno.serve(async req=>{
     const {title,date}=data;
     const content=JSON.stringify({title,entries,guidance,...meetingCalendar(title,date,data.entries.join(' '))});
     if(content.length>150000)return send({error:'Registro extenso demais'},413);
-    const key=Deno.env.get('GEMINI_API_KEY')||Deno.env.get('Gemini API Key');
-    if(!key)throw Error();
-    const res=await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',{
-      method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},signal:AbortSignal.timeout(40000),
-      body:JSON.stringify({model:'gemini-3.1-flash-lite',max_tokens:4200,reasoning_effort:'minimal',messages:[
-        {role:'system',content:directionPrompt},
-        {role:'user',content}
-      ]})
-    });
-    if(!res.ok)throw Error();
-    const r=await res.json();
-    const answer=r.choices?.[0]?.message?.content;
-    if(typeof answer!=='string'||!answer.trim()||r.choices[0].finish_reason==='length')throw Error();
-    const saved=await db.rpc('meeting_preview',{mid,sid,source_revision:data.revision,answer:answer.trim()});
+    const result=await meetingModel(directionPrompt,content);
+    const saved=await db.rpc('meeting_preview',{mid,sid,source_revision:data.revision,answer:JSON.stringify(result)});
     if(saved.error||!saved.data)throw Error();
     return send(saved.data);
   }catch{return send({error:'Não foi possível atualizar o resumo.'},502)}

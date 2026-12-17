@@ -4,10 +4,13 @@ import { readFileSync } from 'node:fs';
 import { transform } from 'esbuild';
 const code = (
   await transform(
-    readFileSync('supabase/functions/meeting-review/index.ts', 'utf8').replace(
-      /^import .*meeting-guidance.*$/m,
-      () => readFileSync('supabase/functions/_shared/meeting-guidance.ts', 'utf8').replace(/^export /gm, ''),
-    ),
+    readFileSync('supabase/functions/meeting-review/index.ts', 'utf8')
+      .replace(/^import .*meeting-model.*$/m, () =>
+        readFileSync('supabase/functions/_shared/meeting-model.ts', 'utf8').replace(/^export /gm, ''),
+      )
+      .replace(/^import .*meeting-guidance.*$/m, () =>
+        readFileSync('supabase/functions/_shared/meeting-guidance.ts', 'utf8').replace(/^export /gm, ''),
+      ),
     { loader: 'ts', format: 'esm' },
   )
 ).code.replace(/^import .*;$/gm, '');

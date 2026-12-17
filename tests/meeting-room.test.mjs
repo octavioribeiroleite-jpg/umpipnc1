@@ -24,6 +24,7 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
   await db.exec(readFileSync('supabase/migrations/20261216231402_meeting_writing.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261216233314_live_meeting_summary.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/20261217002900_meeting_direction.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/20261217013100_meeting_auto.sql', 'utf8'));
   await db.exec(
     'alter table events enable row level security; create policy calendar on events for select using(true);grant select on events to authenticated,anon;set role authenticated',
   );
@@ -65,8 +66,10 @@ grant usage on schema ipnc_private to authenticated;set test.actor='${a}';set te
       assert.deepEqual(source.entries,['Antes de iniciar'])
       assert.ok((await preview()).retry>0)
       assert.deepEqual(await preview('Velho',source.revision-1),{changed:true})
-      const saved=await preview('Resumo',source.revision)
-      assert.equal(saved.preview.format,2)
+      await assert.rejects(preview('{}',source.revision))
+      const saved=await preview(JSON.stringify({message:'Resumo',provider:'OpenAI'}),source.revision)
+      assert.equal(saved.preview.provider,'OpenAI')
+      assert.equal(saved.preview.format,3)
       assert.equal(saved.preview.message,'Resumo')
       assert.deepEqual(await preview(),saved)
       assert.equal((await call('read')).revision,source.revision)

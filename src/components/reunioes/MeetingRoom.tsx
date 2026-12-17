@@ -193,6 +193,15 @@ function Notes({
             </Button>
           )}
           <LiveSummary
+            onRequest={(request) => {
+              const body = last.current.body.trimEnd() + '\n\nIA: ' + request;
+              if (body.length > 16000) {
+                toast.error('Seu bloco atingiu o limite de 16 mil caracteres.');
+                return false;
+              }
+              update({ body });
+              return true;
+            }}
             meeting={meeting}
             room={room}
             sid={sid}
