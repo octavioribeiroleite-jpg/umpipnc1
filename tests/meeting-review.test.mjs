@@ -4,7 +4,14 @@ import { readFileSync } from 'node:fs';
 import { transform } from 'esbuild';
 const code = (
   await transform(
-    readFileSync('supabase/functions/meeting-review/index.ts', 'utf8'),
+    readFileSync('supabase/functions/meeting-review/index.ts', 'utf8').replace(
+      /^import .*meeting-guidance.*$/m,
+      () =>
+        readFileSync('supabase/functions/_shared/meeting-guidance.ts', 'utf8').replace(
+          'export function',
+          'function',
+        ),
+    ),
     { loader: 'ts', format: 'esm' },
   )
 ).code.replace(/^import .*;$/gm, '');
@@ -76,4 +83,11 @@ test('sem acesso ou anotações, a IA não recebe dados', async () => {
   const empty = fixture({ notes: {} });
   assert.equal((await empty.invoke()).status, 422);
   assert.equal(empty.prompt(), undefined);
+});
+test('Revisão distingue instruções de fatos', async () => {
+  const f = fixture({ notes: { a: { body: 'Reunião (em janeiro). (não cite nomes)' } } });
+  await f.invoke();
+  const { entries, guidance } = JSON.parse(f.prompt());
+  assert.deepEqual(entries, ['Reunião (em janeiro).']);
+  assert.deepEqual(guidance, [{ block: 0, text: 'não cite nomes' }]);
 });

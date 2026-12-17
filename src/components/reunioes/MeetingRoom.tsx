@@ -1,3 +1,5 @@
+import { meetingGuidance } from '../../../supabase/functions/_shared/meeting-guidance';
+import { formatMeetingMessage } from './MeetingMessage';
 import { LiveSummary, currentMessage } from './LiveSummary';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -151,6 +153,10 @@ function Notes({
             Minhas anotações
           </h2>
 
+          <small>
+            Oriente a IA entre parênteses, como <b>(destaque as datas)</b> ou{' '}
+            <b>(IA: use um tom mais leve)</b>. A diretoria vê as anotações.
+          </small>
           <Textarea
             aria-label="Minhas anotações"
             placeholder="Comece a escrever aqui… As anotações ficam visíveis para esta diretoria."
@@ -713,7 +719,8 @@ function Review({
   const [reopening, setReopening] = useState(false);
   const [approving, ask] = useState(false);
   const done = room.phase === 'done';
-  const hasNotes = Object.values(room.notes).some((n) => n.body?.trim());
+  const { entries } = meetingGuidance(Object.values(room.notes).map((n) => n.body));
+  const hasNotes = entries.some(Boolean);
   const fallback = [
     'Registro da reunião',
     ...Object.entries({ ...openingFields, present: 'Presentes' })
@@ -722,12 +729,7 @@ function Review({
     'Pauta',
     ...room.topics.map((t) => '• ' + t.title + (t.state === 'later' ? ' (adiado)' : '')),
     ...(hasNotes
-      ? [
-          'Anotações para revisão',
-          ...Object.values(room.notes)
-            .map((n) => n.body)
-            .filter((x) => x?.trim()),
-        ]
+      ? ['Anotações para revisão', ...entries.filter(Boolean)]
       : ['Não houve anotações. Nenhuma decisão foi registrada.']),
   ].join('\n');
   const [draft, setDraft] = useState<Draft>(
@@ -759,6 +761,7 @@ function Review({
     try {
       const { data, error } = await supabase.functions.invoke('meeting-review', { body: { mid, sid } });
       if (error || !data?.draft || data.revision !== version) throw Error();
+      if (data.draft.message?.trim()) data.draft.message = formatMeetingMessage(data.draft.message, meeting);
       const d = await run('draft', { revision: version, draft: data.draft });
       if (d?.draft) {
         setDraft(d.draft);

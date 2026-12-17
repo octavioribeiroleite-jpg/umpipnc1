@@ -1,3 +1,4 @@
+import { meetingGuidance } from '../../../supabase/functions/_shared/meeting-guidance';
 import { useCallback, useEffect, useState } from 'react';
 import { Copy, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -47,7 +48,7 @@ export function LiveSummary({
   const [manual, setManual] = useState(false);
   const preview = (local?.revision ?? -1) > (room.preview?.revision ?? -1) ? local : room.preview;
   const key = notesKey(room);
-  const empty = key === '[]';
+  const empty = !meetingGuidance(Object.values(room.notes).map((n) => n.body)).entries.some(Boolean);
   const fresh = preview && signature(preview.versions) === key;
   const message = !empty && preview ? formatMeetingMessage(preview.message, meeting) : '';
   const update = useCallback(async () => {
@@ -58,7 +59,8 @@ export function LiveSummary({
       const { data, error } = await supabase.functions.invoke('meeting-summary', { body: { mid, sid } });
       if (error) throw error;
       if (data?.preview?.message) setLocal(data.preview);
-      else if (data?.retry || data?.changed || data?.empty) retry(Date.now() + 1000 * (data.retry || 5));
+      else if (data?.retry || data?.changed || data?.empty || data?.instructionsOnly)
+        retry(Date.now() + 1000 * (data.retry || 5));
       else throw Error();
     } catch {
       fail(key);
@@ -90,7 +92,7 @@ export function LiveSummary({
         {waiting
           ? 'Aguardando o salvamento das anotações…'
           : empty
-            ? 'A IA vai resumir as anotações da diretoria aqui enquanto vocês escrevem.'
+            ? 'Escreva os assuntos da reunião para gerar o resumo.'
             : busy
               ? 'Atualizando resumo…'
               : fresh
