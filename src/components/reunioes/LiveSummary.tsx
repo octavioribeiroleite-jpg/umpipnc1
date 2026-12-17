@@ -1,3 +1,4 @@
+import { ChatHandoff } from './ChatHandoff';
 import { meetingGuidance } from '../../../supabase/functions/_shared/meeting-guidance';
 import { useCallback, useEffect, useState } from 'react';
 import { Copy, Sparkles } from 'lucide-react';
@@ -48,7 +49,12 @@ export function LiveSummary({
   const [manual, setManual] = useState(false);
   const preview = local && local.revision >= (room.preview?.revision ?? -1) ? local : room.preview;
   const key = notesKey(room);
-  const empty = !meetingGuidance(Object.values(room.notes).map((n) => n.body)).entries.some(Boolean);
+  const blocks = Object.keys(room.notes)
+    .sort()
+    .map((key) => room.notes[key].body)
+    .filter((body) => body.trim());
+  const { entries, guidance } = meetingGuidance(blocks);
+  const empty = !entries.some(Boolean);
   const fresh = preview?.format === 2 && signature(preview.versions) === key;
   const message = !empty && preview ? formatMeetingMessage(preview.message, meeting) : '';
   const update = useCallback(async () => {
@@ -103,6 +109,21 @@ export function LiveSummary({
                     ? 'Novas anotações. Atualização automática em instantes…'
                     : 'A IA vai atualizar o resumo após uma pausa na escrita.'}
       </small>
+      {guidance.length > 0 && (
+        <details>
+          <summary>Orientações identificadas · {guidance.length}</summary>
+          <ul className="space-y-2">
+            {guidance.map((g, i) => (
+              <li key={i}>
+                {g.context && <small className="block">{g.context}</small>}
+                {g.text}
+              </li>
+            ))}
+          </ul>
+          <small>Para marcar um pedido, escreva (IA: seu pedido) logo após o trecho.</small>
+        </details>
+      )}
+      {!empty && <ChatHandoff meeting={meeting} blocks={blocks} waiting={waiting} />}
       {message && <MeetingMessage message={message} />}
       {manual && message && (
         <textarea

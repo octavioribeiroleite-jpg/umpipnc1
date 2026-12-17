@@ -72,7 +72,7 @@ test('Separa orientações por bloco e preserva detalhes da reunião', async () 
   assert.deepEqual(JSON.parse(f.request().messages[1].content), {
     entries: ['Encontro (sábado às 15h).', '', 'Carona'],
     guidance: [
-      { block: 0, text: 'Destaque a data' },
+      { block: 0, text: 'Destaque a data', context: 'Encontro (sábado às 15h).' },
       { block: 1, text: 'Sem nomes (inclusive convidados).' },
     ],
   });
@@ -110,4 +110,20 @@ test('Planejamento usa data local e calendário do ano da gestão sem importar a
     'Santa Ceia',
   ])
     assert.ok(system.content.includes(section));
+});
+test('Cada orientação no mesmo bloco conserva o trecho a que se refere', async () => {
+  const f = fixture({
+    entries: [
+      'Estudo dia 10 (colocar o dia da semana)\nCONSELHO (colocar tópico importante, deixar tópido separado!)\nCafé às 16h (estudar essa hipótese).',
+    ],
+    revision: 8,
+  });
+  await f.invoke();
+  const [system, user] = f.request().messages;
+  assert.deepEqual(
+    JSON.parse(user.content).guidance.map((g) => g.context),
+    ['Estudo dia 10', 'CONSELHO', 'Café às 16h'],
+  );
+  assert.match(system.content, /seção própria/);
+  assert.match(system.content, /apenas como adiado/);
 });

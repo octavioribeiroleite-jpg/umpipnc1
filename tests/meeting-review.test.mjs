@@ -85,5 +85,5 @@ test('Revisão distingue instruções de fatos', async () => {
   await f.invoke();
   const { entries, guidance } = JSON.parse(f.prompt());
   assert.deepEqual(entries, ['Reunião (em janeiro).']);
-  assert.deepEqual(guidance, [{ block: 0, text: 'não cite nomes' }]);
+  assert.deepEqual(guidance, [{ block: 0, text: 'não cite nomes', context: 'Reunião (em janeiro).' }]);
 });
