@@ -1,3 +1,4 @@
+import { groupAgenda } from './agenda';
 import { meetingGuidance } from '../../../supabase/functions/_shared/meeting-guidance';
 import { formatMeetingMessage } from './MeetingMessage';
 import { LiveSummary, currentMessage } from './LiveSummary';
@@ -251,45 +252,56 @@ function Agenda({
   const editable = !readOnly && ['prepare', 'live'].includes(room.phase);
   const pending = previous.filter((p) => !room.topics.some((t) => t.title === p.title));
   const names = { open: 'Em pauta', discussed: 'Discutido', later: 'Adiado' };
+  const groups = groupAgenda(room.topics);
+  const renderTopic = ({ topic: t, number }: (typeof groups.open)[number]) => (
+    <article key={t.id}>
+      <div className="flex items-start gap-3">
+        <span className="mr-number">{String(number).padStart(2, '0')}</span>
+        <div className="min-w-0 flex-1">
+          <strong>{t.title}</strong>
+          {t.detail && <p className="mr-hint whitespace-pre-wrap">{t.detail}</p>}
+          {editable ? (
+            <select
+              disabled={busy}
+              className="mr-state"
+              aria-label={'Situação de ' + t.title}
+              value={t.state}
+              onChange={(e) => {
+                const state = e.target.value;
+                if (state !== 'remove' || confirm('Remover este assunto?'))
+                  void run('topic', { id: t.id, state });
+              }}
+            >
+              {Object.entries(t.state === 'open' ? names : { ...names, open: 'Voltar à pauta' }).map(
+                ([v, n]) => (
+                  <option key={v} value={v}>
+                    {n}
+                  </option>
+                ),
+              )}
+              <option value="remove">Remover</option>
+            </select>
+          ) : (
+            <small className="block">{names[t.state]}</small>
+          )}
+        </div>
+      </div>
+    </article>
+  );
   return (
     <section className="mr-panel">
       <h2>
         <ClipboardList />
-        Pauta compartilhada <span className="mr-tag">{room.topics.length}</span>
+        Pauta compartilhada <span className="mr-tag">{groups.open.length}</span>
       </h2>
-      {room.topics.map((t, i) => (
-        <article key={t.id}>
-          <div className="flex items-start gap-3">
-            <span className="mr-number">{String(i + 1).padStart(2, '0')}</span>
-            <div className="min-w-0 flex-1">
-              <strong>{t.title}</strong>
-              {t.detail && <p className="mr-hint whitespace-pre-wrap">{t.detail}</p>}
-              {editable ? (
-                <select
-                  disabled={busy}
-                  className="mr-state"
-                  aria-label={'Situação de ' + t.title}
-                  value={t.state}
-                  onChange={(e) => {
-                    const state = e.target.value;
-                    if (state !== 'remove' || confirm('Remover este assunto?'))
-                      void run('topic', { id: t.id, state });
-                  }}
-                >
-                  {Object.entries(names).map(([v, n]) => (
-                    <option key={v} value={v}>
-                      {n}
-                    </option>
-                  ))}
-                  <option value="remove">Remover</option>
-                </select>
-              ) : (
-                <small className="block">{names[t.state]}</small>
-              )}
-            </div>
-          </div>
-        </article>
-      ))}
+      {!!room.topics.length && (
+        <p className="mr-hint" role="status">
+          {groups.open.length
+            ? `${groups.open.length} de ${room.topics.length} para discutir`
+            : 'Nenhum assunto pendente na pauta.'}
+        </p>
+      )}
+      {groups.open.map(renderTopic)}
       {!room.topics.length && (
         <p className="mr-hint">
           {editable
@@ -329,6 +341,18 @@ function Agenda({
             Adicionar assunto
           </Button>
         </form>
+      )}
+      {(['discussed', 'later'] as const).map(
+        (state) =>
+          groups[state].length > 0 && (
+            <details key={state} className="border-t pt-2">
+              <summary>
+                {state === 'discussed' ? <Check /> : <Clock />}
+                {state === 'discussed' ? 'Discutidos' : 'Adiados'} · {groups[state].length}
+              </summary>
+              {groups[state].map(renderTopic)}
+            </details>
+          ),
       )}
       {editable && !!pending.length && (
         <details>
@@ -576,7 +600,7 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
             Anotações
           </button>
           <button aria-pressed={showAgenda} onClick={() => setShowAgenda(true)}>
-            Pauta ({room.topics.length})
+            Pauta ({room.topics.filter((t) => t.state === 'open').length})
           </button>
         </nav>
       )}
