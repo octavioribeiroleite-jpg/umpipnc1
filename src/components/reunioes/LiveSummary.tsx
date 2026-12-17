@@ -1,3 +1,4 @@
+import { fallbackText } from './provider';
 import { ChatHandoff } from './ChatHandoff';
 import { meetingGuidance } from '../../../supabase/functions/_shared/meeting-guidance';
 import { useCallback, useEffect, useState } from 'react';
@@ -25,7 +26,7 @@ function notesKey(room: Room) {
   );
 }
 export function currentMessage(room: Room, meeting: MeetingInfo) {
-  return room.preview?.format === 3 && signature(room.preview.versions) === notesKey(room)
+  return room.preview?.format === 4 && signature(room.preview.versions) === notesKey(room)
     ? formatMeetingMessage(room.preview.message, meeting)
     : '';
 }
@@ -58,7 +59,7 @@ export function LiveSummary({
     .filter((body) => body.trim());
   const { entries, guidance } = meetingGuidance(blocks);
   const empty = !entries.some(Boolean);
-  const fresh = preview?.format === 3 && signature(preview.versions) === key;
+  const fresh = preview?.format === 4 && signature(preview.versions) === key;
   const message = !empty && preview ? formatMeetingMessage(preview.message, meeting) : '';
   const update = useCallback(async () => {
     setBusy(true);
@@ -67,7 +68,7 @@ export function LiveSummary({
     try {
       const { data, error } = await supabase.functions.invoke('meeting-summary', { body: { mid, sid } });
       if (error) throw error;
-      if (data?.preview?.message && data.preview.format === 3) setLocal(data.preview);
+      if (data?.preview?.message && data.preview.format === 4) setLocal(data.preview);
       else if (data?.retry || data?.changed || data?.empty || data?.instructionsOnly)
         retry(Date.now() + 1000 * (data.retry || 5));
       else throw Error();
@@ -107,7 +108,7 @@ export function LiveSummary({
               : fresh
                 ? preview.provider === 'OpenAI'
                   ? 'Atualizado pela OpenAI.'
-                  : 'OpenAI indisponível. Atualizado pelo Gemini.'
+                  : fallbackText(preview.fallback) + ' Atualizado pelo Gemini.'
                 : failed === key
                   ? 'Não foi possível atualizar. Tente novamente.'
                   : retryAt

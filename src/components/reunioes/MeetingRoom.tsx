@@ -1,3 +1,4 @@
+import { fallbackText } from './provider';
 import { groupAgenda } from './agenda';
 import { meetingGuidance } from '../../../supabase/functions/_shared/meeting-guidance';
 import { formatMeetingMessage } from './MeetingMessage';
@@ -766,8 +767,16 @@ function Review({
       ? ['Anotações para revisão', ...entries.filter(Boolean)]
       : ['Não houve anotações. Nenhuma decisão foi registrada.']),
   ].join('\n');
+  const initialMessage = currentMessage(room, meeting);
   const [draft, setDraft] = useState<Draft>(
-    room.draft || { minutes: fallback, message: currentMessage(room, meeting), tasks: [], events: [] },
+    room.draft || {
+      minutes: fallback,
+      message: initialMessage,
+      messageProvider: initialMessage ? room.preview?.provider : undefined,
+      messageFromPreview: !!initialMessage,
+      tasks: [],
+      events: [],
+    },
   );
   const [version, setVersion] = useState(room.revision),
     [generating, generate] = useState(false),
@@ -776,7 +785,12 @@ function Review({
   const locked = busy || generating;
   const patch = (p: Partial<Draft>) => {
     ask(false);
-    setDraft({ ...draft, ...p });
+    setDraft({
+      ...draft,
+      ...p,
+      ...('message' in p ? { messageFromPreview: false, messageProvider: undefined } : {}),
+      ...('minutes' in p ? { provider: undefined, fallback: undefined } : {}),
+    });
     changed(true);
   };
   function refresh() {
@@ -868,6 +882,18 @@ function Review({
       )}
     </div>
   );
+  const origin = (draft.provider || draft.messageProvider) && (
+    <p className="mr-hint">
+      {draft.provider && <>Ata gerada por {draft.provider}.</>}{' '}
+      {draft.provider === 'Gemini' && fallbackText(draft.fallback)}{' '}
+      {draft.message && draft.messageProvider && (
+        <>
+          Mensagem {draft.messageFromPreview ? 'preservada da prévia de' : 'gerada por'}{' '}
+          {draft.messageProvider}.
+        </>
+      )}
+    </p>
+  );
   if (done && showRevision)
     return (
       <section className="mr-panel">
@@ -876,6 +902,7 @@ function Review({
           Revisão final
         </h2>
         <p className="mr-hint">Conteúdo salvo na aprovação da ata.</p>
+        {origin}
         <p className="whitespace-pre-wrap">{draft.minutes}</p>
         {draft.message && (
           <div>
@@ -908,6 +935,7 @@ function Review({
           Ata aprovada
         </h2>
         {reopen}
+        {origin}
         <p className="whitespace-pre-wrap leading-relaxed">{draft.minutes}</p>
         <Button variant="outline" onClick={() => copy(draft.minutes)}>
           <Copy />
@@ -939,6 +967,7 @@ function Review({
         Revisar antes de publicar
       </h2>
       {reopen}
+      {origin}
       {room.resumed && room.draft && (
         <p className="mr-hint">
           Minuta anterior preservada. Revise o texto ou gere um novo relatório para incluir as novas

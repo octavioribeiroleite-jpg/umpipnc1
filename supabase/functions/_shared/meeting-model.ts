@@ -13,7 +13,12 @@ export async function meetingModel(system: string, content: string, review = fal
         'Pedidos de redação para aplicar agora. Confira um por um antes de responder. context é o trecho a que o pedido se refere. Preserve o formato de saída exigido, decisões e ressalvas. ' +
         JSON.stringify(guidance),
     });
-  for (const provider of ['OpenAI', 'Gemini']) {
+  let fallback = 'missing_key';
+  const primary = 'gpt-4.1-mini-2025-04-14';
+  let alias = false;
+  for (const model of [primary, 'gpt-4.1-mini', 'gemini-3.1-flash-lite']) {
+    if (model === 'gpt-4.1-mini' && !alias) continue;
+    const provider = model.startsWith('gpt-') ? 'OpenAI' : 'Gemini';
     const first = provider === 'OpenAI';
     const key = (
       first
@@ -35,19 +40,46 @@ export async function meetingModel(system: string, content: string, review = fal
           ...(review ? { response_format: { type: 'json_object' } } : {}),
           ...(first
             ? {
-                model: 'gpt-4.1-mini-2025-04-14',
+                model,
                 max_completion_tokens: limit,
                 temperature: 0.25,
                 store: false,
               }
-            : { model: 'gemini-3.1-flash-lite', max_tokens: limit, reasoning_effort: 'minimal' }),
+            : { model, max_tokens: limit, reasoning_effort: 'minimal' }),
         }),
       });
-    } catch {
+    } catch (error) {
+      fallback = error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'connection';
       continue;
     }
     if (!response.ok) {
-      if ([401, 403, 404, 408, 429].includes(response.status) || response.status >= 500) continue;
+      if (first) {
+        const detail = await response.json().catch(() => null);
+        const code = detail?.error?.code;
+        alias = response.status === 404 || code === 'model_not_found';
+        fallback =
+          code === 'insufficient_quota' || code === 'billing_hard_limit_reached'
+            ? 'quota'
+            : response.status === 401
+              ? 'invalid_key'
+              : response.status === 403
+                ? 'access'
+                : response.status === 404
+                  ? 'model'
+                  : response.status === 429
+                    ? 'rate_limit'
+                    : response.status === 408
+                      ? 'timeout'
+                      : response.status >= 500
+                        ? 'service'
+                        : 'configuration';
+        if (
+          [401, 403, 404, 408, 429].includes(response.status) ||
+          response.status >= 500 ||
+          code === 'model_not_found'
+        )
+          continue;
+      }
       throw Error('request');
     }
     const choice = (await response.json()).choices?.[0];
@@ -59,7 +91,7 @@ export async function meetingModel(system: string, content: string, review = fal
       !text.trim()
     )
       throw Error('incomplete');
-    return { provider, message: text.trim() };
+    return { provider, message: text.trim(), ...(!first ? { fallback } : {}) };
   }
   throw Error('unavailable');
 }

@@ -25,6 +25,10 @@ export type Action = {
   approved: boolean;
 };
 export type Draft = {
+  provider?: 'OpenAI' | 'Gemini';
+  fallback?: string;
+  messageProvider?: 'OpenAI' | 'Gemini';
+  messageFromPreview?: boolean;
   minutes: string;
   message: string;
   tasks: Action[];
@@ -42,6 +46,7 @@ export type Room = {
   notes: Record<string, Note>;
   preview?: {
     provider?: 'OpenAI' | 'Gemini';
+    fallback?: string;
     format?: number;
     message: string;
     revision: number;

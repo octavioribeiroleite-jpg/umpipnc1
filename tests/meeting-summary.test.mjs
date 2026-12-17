@@ -5,6 +5,9 @@ import { transform } from 'esbuild';
 const code = (
   await transform(
     readFileSync('supabase/functions/meeting-summary/index.ts', 'utf8')
+      .replace(/^import .*meeting-checks.*$/m, () =>
+        readFileSync('supabase/functions/_shared/meeting-checks.ts', 'utf8').replace(/^export /gm, ''),
+      )
       .replace(/^import .*meeting-model.*$/m, () =>
         readFileSync('supabase/functions/_shared/meeting-model.ts', 'utf8').replace(/^export /gm, ''),
       )
@@ -14,7 +17,7 @@ const code = (
     { loader: 'ts', format: 'esm' },
   )
 ).code.replace(/^import .*;$/gm, '');
-function fixture(source, failure = 0) {
+function fixture(source, failure = 0, codeName = '') {
   const urls = [];
   let handler, request;
   const calls = [];
@@ -29,7 +32,8 @@ function fixture(source, failure = 0) {
     () => db,
     async (url, opts) => {
       urls.push(url);
-      if (failure && urls.length === 1) return new Response(null, { status: failure });
+      if (failure && urls.length === 1)
+        return Response.json({ error: { code: codeName } }, { status: failure });
       request = JSON.parse(opts.body);
       return Response.json({ choices: [{ message: { content: 'Resumo de teste' } }] });
     },
@@ -162,4 +166,27 @@ test('Sem cota da OpenAI, preserva instruções e identifica o Gemini', async ()
   assert.match(f.urls[1], /generativelanguage.googleapis.com/);
   assert.match(f.request().messages[2].content, /destaque o tema/);
   assert.equal(JSON.parse(f.calls[1][1].answer).provider, 'Gemini');
+});
+test('Prévia informa motivo da troca sem enviar detalhes da chave', async () => {
+  for (const [status, reason] of [
+    [401, 'invalid_key'],
+    [403, 'access'],
+    [429, 'rate_limit'],
+    [503, 'service'],
+  ]) {
+    const f = fixture({ entries: ['Anotação'], revision: 8 }, status);
+    await f.invoke();
+    assert.equal(JSON.parse(f.calls[1][1].answer).fallback, reason);
+  }
+});
+test('Tenta a versão estável da OpenAI se o modelo fixado não existir', async () => {
+  const f = fixture({ entries: ['Tema'], revision: 1 }, 404);
+  await f.invoke();
+  assert.equal(f.request().model, 'gpt-4.1-mini');
+  assert.equal(JSON.parse(f.calls[1][1].answer).provider, 'OpenAI');
+});
+test('Distingue falta de saldo de limitação temporária e não expõe o erro bruto', async () => {
+  const f = fixture({ entries: ['Teste'], revision: 1 }, 429, 'insufficient_quota');
+  await f.invoke();
+  assert.equal(JSON.parse(f.calls[1][1].answer).fallback, 'quota');
 });

@@ -5,6 +5,9 @@ import { transform } from 'esbuild';
 const code = (
   await transform(
     readFileSync('supabase/functions/meeting-review/index.ts', 'utf8')
+      .replace(/^import .*meeting-checks.*$/m, () =>
+        readFileSync('supabase/functions/_shared/meeting-checks.ts', 'utf8').replace(/^export /gm, ''),
+      )
       .replace(/^import .*meeting-model.*$/m, () =>
         readFileSync('supabase/functions/_shared/meeting-model.ts', 'utf8').replace(/^export /gm, ''),
       )
@@ -31,6 +34,7 @@ function fixture(data) {
           message: {
             content: JSON.stringify({
               minutes: 'Ata',
+              message: 'Resumo novo',
               tasks: [{ title: 'Tarefa', approved: true }],
               events: [{ title: 'Evento', date: 'inválida' }],
             }),
@@ -89,4 +93,27 @@ test('Revisão distingue instruções de fatos', async () => {
   const { entries, guidance } = JSON.parse(f.prompt());
   assert.deepEqual(entries, ['Reunião (em janeiro).']);
   assert.deepEqual(guidance, [{ block: 0, text: 'não cite nomes', context: 'Reunião (em janeiro).' }]);
+});
+test('Revisão preserva a prévia atual e identifica ambos os provedores', async () => {
+  const preview = {
+    format: 4,
+    versions: { a: 3 },
+    message: '*Encontro* com opções de datas',
+    provider: 'Gemini',
+  };
+  const result = await (
+    await fixture({ notes: { a: { version: 3, body: 'Encontro' } }, preview }).invoke()
+  ).json();
+  assert.equal(result.draft.message, preview.message);
+  assert.equal(result.draft.messageProvider, 'Gemini');
+  assert.equal(result.draft.provider, 'OpenAI');
+  assert.equal(result.draft.messageFromPreview, true);
+  for (const notes of [
+    { a: { version: 4, body: 'Mudou' } },
+    { a: { version: 3, body: 'Encontro' }, b: { version: 1, body: 'Outro bloco' } },
+  ]) {
+    const changed = await (await fixture({ notes, preview }).invoke()).json();
+    assert.equal(changed.draft.message, 'Resumo novo');
+    assert.equal(changed.draft.messageFromPreview, false);
+  }
 });
