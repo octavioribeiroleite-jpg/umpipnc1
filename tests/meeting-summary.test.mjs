@@ -6,11 +6,7 @@ const code = (
   await transform(
     readFileSync('supabase/functions/meeting-summary/index.ts', 'utf8').replace(
       /^import .*meeting-guidance.*$/m,
-      () =>
-        readFileSync('supabase/functions/_shared/meeting-guidance.ts', 'utf8').replace(
-          'export function',
-          'function',
-        ),
+      () => readFileSync('supabase/functions/_shared/meeting-guidance.ts', 'utf8').replace(/^export /gm, ''),
     ),
     { loader: 'ts', format: 'esm' },
   )
@@ -85,4 +81,33 @@ test('Apenas comandos não geram resumo', async () => {
   const f = fixture({ entries: ['(resuma em duas linhas)'] });
   assert.equal((await (await f.invoke()).json()).instructionsOnly, true);
   assert.equal(f.request(), undefined);
+});
+test('Planejamento usa data local e calendário do ano da gestão sem importar a pauta', async () => {
+  const f = fixture({
+    entries: ['Oração todo terceiro domingo (calcule o primeiro trimestre).'],
+    title: 'Gestão 2027',
+    date: '2026-12-17T01:00:00Z',
+    topics: ['ignorar'],
+    revision: 8,
+  });
+  assert.equal((await f.invoke()).status, 200);
+  const [system, user] = f.request().messages;
+  const data = JSON.parse(user.content);
+  assert.equal(data.localDate, '2026-12-16');
+  assert.equal(data.title, 'Gestão 2027');
+  assert.equal(data.topics, undefined);
+  assert.deepEqual(Object.keys(data.calendar), ['domingo']);
+  assert.deepEqual(
+    ['01', '02', '03'].map((m) => data.calendar.domingo['2027-' + m][2]),
+    [17, 21, 21],
+  );
+  assert.equal(data.guidance[0].text, 'calcule o primeiro trimestre');
+  for (const section of [
+    'Próximos passos',
+    'Sugestões',
+    'Direcionamento',
+    'contexto da passagem',
+    'Santa Ceia',
+  ])
+    assert.ok(system.content.includes(section));
 });

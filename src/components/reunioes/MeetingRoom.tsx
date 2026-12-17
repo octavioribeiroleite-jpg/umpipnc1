@@ -154,8 +154,8 @@ function Notes({
           </h2>
 
           <small>
-            Oriente a IA entre parênteses, como <b>(destaque as datas)</b> ou{' '}
-            <b>(IA: use um tom mais leve)</b>. A diretoria vê as anotações.
+            Oriente a IA entre parênteses, como <b>(calcule as datas do trimestre)</b> ou{' '}
+            <b>(IA: relacione o tema ao evangelismo)</b>. A diretoria vê as anotações.
           </small>
           <Textarea
             aria-label="Minhas anotações"
@@ -404,7 +404,8 @@ export function MeetingRoom({ initial, meeting, uid, sid, onEdit }: Props) {
     setRoom((prev) =>
       data.revision > prev.revision ||
       (data.revision === prev.revision &&
-        ((data.preview?.revision ?? -1) > (prev.preview?.revision ?? -1) ||
+        ((data.preview?.format ?? 0) > (prev.preview?.format ?? 0) ||
+          (data.preview?.revision ?? -1) > (prev.preview?.revision ?? -1) ||
           Object.keys(data.readers || {}).length > Object.keys(prev.readers || {}).length))
         ? data
         : prev,

@@ -24,7 +24,7 @@ function notesKey(room: Room) {
   );
 }
 export function currentMessage(room: Room, meeting: MeetingInfo) {
-  return room.preview && signature(room.preview.versions) === notesKey(room)
+  return room.preview?.format === 2 && signature(room.preview.versions) === notesKey(room)
     ? formatMeetingMessage(room.preview.message, meeting)
     : '';
 }
@@ -46,10 +46,10 @@ export function LiveSummary({
   const [retryAt, retry] = useState(0);
   const [failed, fail] = useState('');
   const [manual, setManual] = useState(false);
-  const preview = (local?.revision ?? -1) > (room.preview?.revision ?? -1) ? local : room.preview;
+  const preview = local && local.revision >= (room.preview?.revision ?? -1) ? local : room.preview;
   const key = notesKey(room);
   const empty = !meetingGuidance(Object.values(room.notes).map((n) => n.body)).entries.some(Boolean);
-  const fresh = preview && signature(preview.versions) === key;
+  const fresh = preview?.format === 2 && signature(preview.versions) === key;
   const message = !empty && preview ? formatMeetingMessage(preview.message, meeting) : '';
   const update = useCallback(async () => {
     setBusy(true);
@@ -58,7 +58,7 @@ export function LiveSummary({
     try {
       const { data, error } = await supabase.functions.invoke('meeting-summary', { body: { mid, sid } });
       if (error) throw error;
-      if (data?.preview?.message) setLocal(data.preview);
+      if (data?.preview?.message && data.preview.format === 2) setLocal(data.preview);
       else if (data?.retry || data?.changed || data?.empty || data?.instructionsOnly)
         retry(Date.now() + 1000 * (data.retry || 5));
       else throw Error();
@@ -86,17 +86,17 @@ export function LiveSummary({
     <div className="grid min-w-0 gap-3 border-t pt-4">
       <h2>
         <Sparkles />
-        Resumo para WhatsApp
+        Resumo e direcionamento
       </h2>
       <small role="status">
         {waiting
           ? 'Aguardando o salvamento das anotações…'
           : empty
-            ? 'Escreva os assuntos da reunião para gerar o resumo.'
+            ? 'A IA vai organizar a conversa e destacar decisões, pendências e próximos passos.'
             : busy
               ? 'Atualizando resumo…'
               : fresh
-                ? 'Resumo atualizado. Confira antes de compartilhar.'
+                ? 'Pronto para WhatsApp. Confira as datas e sugestões antes de compartilhar.'
                 : failed === key
                   ? 'Não foi possível atualizar. Tente novamente.'
                   : retryAt
@@ -123,7 +123,7 @@ export function LiveSummary({
           {message && (
             <Button variant="outline" disabled={waiting || !fresh} onClick={copy}>
               <Copy />
-              Copiar resumo
+              Copiar para WhatsApp
             </Button>
           )}
         </div>

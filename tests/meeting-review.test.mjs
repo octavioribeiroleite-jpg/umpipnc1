@@ -6,11 +6,7 @@ const code = (
   await transform(
     readFileSync('supabase/functions/meeting-review/index.ts', 'utf8').replace(
       /^import .*meeting-guidance.*$/m,
-      () =>
-        readFileSync('supabase/functions/_shared/meeting-guidance.ts', 'utf8').replace(
-          'export function',
-          'function',
-        ),
+      () => readFileSync('supabase/functions/_shared/meeting-guidance.ts', 'utf8').replace(/^export /gm, ''),
     ),
     { loader: 'ts', format: 'esm' },
   )
